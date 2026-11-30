@@ -47,7 +47,7 @@ export default function RootLayout({ children }) {
                   { "@type": "Question", "name": "How is this different from traditional sales training or roleplay?", "acceptedAnswer": { "@type": "Answer", "text": "Traditional training is episodic. RepReady is always-on. Your reps get hostile AI buyers available 24/7, scored sessions, and a coaching debrief after every call. No scheduling, no bias, no holding back." } },
                   { "@type": "Question", "name": "How quickly can my team get started?", "acceptedAnswer": { "@type": "Answer", "text": "Your team can run their first simulation in under 10 minutes. No integration required, no IT dependency. Sign up, pick a scenario, and go." } },
                   { "@type": "Question", "name": "How does RepReady pricing work?", "acceptedAnswer": { "@type": "Answer", "text": "RepReady starts at $49/seat/month with a 5-seat minimum. Volume discounts apply at 15+ seats." } },
-                  { "@type": "Question", "name": "What sales scenarios are available right now?", "acceptedAnswer": { "@type": "Answer", "text": "RepReady has four AI buyer personas today: Richard (VP Procurement at a logistics firm), Sandra (IT Director at a financial firm), Priya Malhotra (VP Procurement at an Indian NBFC) and Rakesh Iyer (AVP Digital Transformation at an Indian insurer). The buyer gets harder as your scores improve." } },
+                  { "@type": "Question", "name": "What sales scenarios are available right now?", "acceptedAnswer": { "@type": "Answer", "text": "RepReady ships with four AI buyer personas — Richard (VP Procurement, logistics), Sandra (IT Director, financial services), Priya Malhotra (VP Procurement, Indian NBFC), and Rakesh Iyer (AVP Digital Transformation, Indian insurer). You can also build custom buyer scenarios for your market, or import a real call recording so the AI replays that buyer's style. The buyer gets harder as your scores improve." } },
                   { "@type": "Question", "name": "Is our data private and secure?", "acceptedAnswer": { "@type": "Answer", "text": "Yes. All session data is encrypted in transit and at rest. Your team's recordings and coaching data are never used to train AI models without your explicit written consent." } }
                 ]
               })
@@ -63,7 +63,13 @@ export default function RootLayout({ children }) {
                 "applicationCategory": "BusinessApplication",
                 "description": "AI-powered B2B sales negotiation simulator with voice personas, real-time coaching, and deal health scoring.",
                 "url": "https://repready.site",
-                "offers": { "@type": "Offer", "price": "49", "priceCurrency": "USD" }
+                "offers": {
+                  "@type": "Offer",
+                  "price": "49",
+                  "priceCurrency": "USD",
+                  "unitText": "per seat per month",
+                  "description": "Team plan starts at $49/seat/month with a 5-seat minimum. Volume discounts at 15+ seats. Enterprise pricing available."
+                }
               })
             }}
           />
