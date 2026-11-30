@@ -17,6 +17,7 @@ import { MAX_RUNS as CONSISTENCY_MAX_RUNS, SAMPLE_TRANSCRIPTS, summarizeRuns } f
 import { splitTranscriptIntoTurns, validateEvidence } from '@/lib/evidenceValidation.mjs'
 import { applyMarginTestedRule, MARGIN_TESTED_PROMPT } from '@/lib/marginDefense.mjs'
 import { hashTranscript, fingerprintCriteria, SCORING_VERSION, SCORING_MODEL_ID, EVALUATION_SOURCE_PRACTICE } from '@/lib/canonicalEvaluation.mjs'
+import { checkRateLimit, RATE_LIMITS } from '@/lib/rateLimit.mjs'
 
 let cachedClient = null
 async function getDb() {
@@ -26,6 +27,35 @@ async function getDb() {
     cachedClient = client
   }
   return cachedClient.db(process.env.DB_NAME || 'repready')
+}
+
+// ── Rate-limit helper ──────────────────────────────────────────────────────
+// Returns null if allowed, or a 429 NextResponse if over limit.
+// `key` should be userId (authed) or IP (unauthed).  `category` is a key in
+// RATE_LIMITS (evaluate, upload, productDoc, read, auth).
+async function enforceRateLimit(request, db, key, category) {
+  const cfg = RATE_LIMITS[category]
+  if (!cfg) return null                       // unknown category — skip
+  const result = await checkRateLimit(db, {
+    key,
+    endpoint: category,
+    limit: cfg.limit,
+    windowSeconds: cfg.windowSeconds,
+  })
+  if (result.allowed) return null
+  const res = NextResponse.json(
+    { error: 'Too many requests. Please try again later.' },
+    { status: 429 }
+  )
+  res.headers.set('Retry-After', String(result.retryAfterSeconds || cfg.windowSeconds))
+  return res
+}
+
+// Extract caller IP from Vercel headers (or fallback)
+function getCallerIp(request) {
+  return request.headers.get('x-forwarded-for')?.split(',')[0]?.trim()
+    || request.headers.get('x-real-ip')
+    || 'unknown'
 }
 
 // Shared transcript scoring — the same Gemini "combined analyst" call used by
@@ -773,6 +803,10 @@ async function handleRouteInternal(request, { params }) {
       if (!authedEmail) {
         return handleCORS(NextResponse.json({ error: "Unauthorized" }, { status: 401 }))
       }
+      // Rate limit — Gemini call, expensive
+      const rlDb = await getDb()
+      const rlBlock = await enforceRateLimit(request, rlDb, authedEmail, 'evaluate')
+      if (rlBlock) return handleCORS(rlBlock)
 
       const body = await request.json()
      const { persona, messages, currentHostility = 40 } = body
@@ -907,6 +941,10 @@ return handleCORS(NextResponse.json({
       if (!authedEmail) {
         return handleCORS(NextResponse.json({ error: "Unauthorized" }, { status: 401 }))
       }
+      // Rate limit — Gemini scoring call
+      const rlDb2 = await getDb()
+      const rlBlock2 = await enforceRateLimit(request, rlDb2, authedEmail, 'evaluate')
+      if (rlBlock2) return handleCORS(rlBlock2)
 
       const body = await request.json()
       const { persona, messages } = body
@@ -1183,6 +1221,11 @@ Evaluate the sales rep's performance and return JSON with:
     // Request team access - POST /api/request-access
     if (route === '/request-access' && method === 'POST') {
       try {
+        // Rate limit by IP — unauthenticated endpoint
+        const rlDb5 = await getDb()
+        const rlBlock5 = await enforceRateLimit(request, rlDb5, getCallerIp(request), 'auth')
+        if (rlBlock5) return handleCORS(rlBlock5)
+
         const body = await request.json()
         const { email, company, teamSize, message } = body
 
@@ -1233,6 +1276,11 @@ Evaluate the sales rep's performance and return JSON with:
         if (!authedUser) {
           return handleCORS(NextResponse.json({ error: "Unauthorized" }, { status: 401 }))
         }
+        // Rate limit — session save triggers Gemini scoring
+        const rlDb3 = await getDb()
+        const rlBlock3 = await enforceRateLimit(request, rlDb3, authedUser.userId, 'evaluate')
+        if (rlBlock3) return handleCORS(rlBlock3)
+
         const orgId = authedUser.orgId
         if (!orgId) return handleCORS(NextResponse.json(
           { error: "Unable to determine organization from account email" }, { status: 400 }
@@ -1943,6 +1991,10 @@ Evaluate the sales rep's performance and return JSON with:
         }
 
         if (method === 'POST') {
+          // Rate limit doc creation
+          const rlBlock4 = await enforceRateLimit(request, db, authedUser.userId, 'productDoc')
+          if (rlBlock4) return handleCORS(rlBlock4)
+
           const body = await request.json()
           const input = validateProductDocInput(body.name, body.text)
           if (!input.ok) {
