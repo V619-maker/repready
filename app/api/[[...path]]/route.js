@@ -2087,10 +2087,11 @@ Evaluate the sales rep's performance and return JSON with:
           // Plain text — read directly
           extractedText = await file.text()
         } else if (ext === 'pdf' || file.type === 'application/pdf') {
-          // PDF — extract text with pdf-parse
-          const pdfParse = (await import('pdf-parse')).default
+          // PDF — extract text with pdf-parse v2 (class-based API)
+          const { PDFParse } = await import('pdf-parse')
           const buffer = Buffer.from(await file.arrayBuffer())
-          const parsed = await pdfParse(buffer)
+          const parser = new PDFParse({ data: new Uint8Array(buffer) })
+          const parsed = await parser.getText()
           extractedText = parsed.text
         } else if (ext === 'docx' || file.type === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document') {
           // DOCX — extract text with mammoth
@@ -2150,9 +2151,14 @@ Evaluate the sales rep's performance and return JSON with:
           uploadedAt: doc.uploadedAt, sourceFile: fileName, extractedChars: extractedText.length
         }))
       } catch (error) {
-        console.error('Product docs upload error:', error?.message)
+        console.error('Product docs upload error:', error?.message, error?.stack?.slice(0, 500))
+        const userMsg = error?.message?.includes('password')
+          ? "This PDF appears to be password-protected. Please remove the password and try again."
+          : error?.message?.includes('Invalid PDF')
+          ? "This file does not appear to be a valid PDF. Please check the file and try again."
+          : "File upload failed. The file may be corrupted or in an unsupported format."
         return handleCORS(NextResponse.json(
-          { error: "File upload failed. The file may be corrupted or in an unsupported format." },
+          { error: userMsg },
           { status: 500 }
         ))
       }
