@@ -126,11 +126,19 @@ export default function CoachDashboard() {
             <h1 className="text-4xl md:text-5xl font-bold text-white uppercase italic tracking-tighter">AI COACH</h1>
             <p className="text-[#22D3EE] text-[10px] uppercase tracking-[0.4em] mt-2">Post-Action Report // Analysis Complete</p>
           </div>
-          <Link href="/deck">
-            <button className="px-6 py-3 border border-white/10 text-white text-[10px] font-bold uppercase tracking-[0.2em] hover:bg-white/5 transition-all">
-              BACK TO DECK
-            </button>
-          </Link>
+          <div className="flex items-center gap-6">
+            <Link href="/dashboard" className="text-[10px] text-zinc-500 hover:text-[#22D3EE] uppercase tracking-widest transition-colors mt-2">
+              Dashboard →
+            </Link>
+            <Link href="/my-stats" className="text-[10px] text-zinc-500 hover:text-[#22D3EE] uppercase tracking-widest transition-colors mt-2">
+              My Stats →
+            </Link>
+            <Link href="/deck">
+              <button className="px-6 py-3 border border-white/10 text-white text-[10px] font-bold uppercase tracking-[0.2em] hover:bg-white/5 transition-all">
+                BACK TO DECK
+              </button>
+            </Link>
+          </div>
         </header>
 
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
