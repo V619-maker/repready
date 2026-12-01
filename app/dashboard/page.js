@@ -146,22 +146,45 @@ export default function DashboardPage() {
     loadProductDocs()
   }, [isLoaded, user])
 
+  const [docFile, setDocFile] = useState(null)
+  const [docFileUploading, setDocFileUploading] = useState(false)
+
+  const SUPPORTED_EXTENSIONS = /\.(txt|md|markdown|csv|pdf|docx)$/i
+  const SUPPORTED_TYPES = ['text/', 'application/pdf', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document']
+
   function handleDocFile(e) {
     const file = e.target.files?.[0]
     if (!file) return
     setDocsError('')
-    if (!/\.(txt|md|markdown|csv)$/i.test(file.name) && !(file.type || '').startsWith('text/')) {
-      setDocsError('Only plain-text files (.txt, .md, .csv) for now. For a PDF or Word file, copy the text and paste it below.')
+    const ext = (file.name || '').split('.').pop().toLowerCase()
+    const isSupported = SUPPORTED_EXTENSIONS.test(file.name) || SUPPORTED_TYPES.some(t => (file.type || '').startsWith(t))
+    if (!isSupported) {
+      setDocsError('Unsupported file type. Supported: PDF, DOCX, TXT, MD, CSV.')
       e.target.value = ''
       return
     }
-    const reader = new FileReader()
-    reader.onload = () => {
-      setDocText(String(reader.result || ''))
-      if (!docName) setDocName(file.name.replace(/\.[^.]+$/, ''))
+    // 5 MB client-side check
+    if (file.size > 5 * 1024 * 1024) {
+      setDocsError(`File too large (${(file.size / 1024 / 1024).toFixed(1)} MB). Maximum is 5 MB.`)
+      e.target.value = ''
+      return
     }
-    reader.onerror = () => setDocsError('Could not read that file.')
-    reader.readAsText(file)
+    // For PDF/DOCX: upload as file (server extracts text)
+    if (['pdf', 'docx'].includes(ext) || file.type === 'application/pdf' || file.type === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document') {
+      setDocFile(file)
+      setDocText('') // clear paste area — using file upload
+      if (!docName) setDocName(file.name.replace(/\.[^.]+$/, ''))
+    } else {
+      // Plain text — read client-side as before
+      setDocFile(null)
+      const reader = new FileReader()
+      reader.onload = () => {
+        setDocText(String(reader.result || ''))
+        if (!docName) setDocName(file.name.replace(/\.[^.]+$/, ''))
+      }
+      reader.onerror = () => setDocsError('Could not read that file.')
+      reader.readAsText(file)
+    }
     e.target.value = ''
   }
 
@@ -169,18 +192,34 @@ export default function DashboardPage() {
     setDocSaving(true)
     setDocsError('')
     try {
-      const res = await fetch('/api/product-docs', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: docName, text: docText })
-      })
-      const json = await res.json()
-      if (!res.ok) throw new Error(json.error || 'Failed to save document.')
+      if (docFile) {
+        // File upload path (PDF/DOCX) — multipart/form-data
+        setDocFileUploading(true)
+        const form = new FormData()
+        form.append('file', docFile)
+        if (docName) form.append('name', docName)
+        const res = await fetch('/api/product-docs/upload', { method: 'POST', body: form })
+        const json = await res.json()
+        if (!res.ok) throw new Error(json.error || 'Failed to upload file.')
+        setDocFile(null)
+      } else {
+        // Paste path — JSON as before
+        const res = await fetch('/api/product-docs', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name: docName, text: docText })
+        })
+        const json = await res.json()
+        if (!res.ok) throw new Error(json.error || 'Failed to save document.')
+      }
       setDocName('')
       setDocText('')
+      setDocFile(null)
+      setDocFileUploading(false)
       await loadProductDocs()
     } catch (e) {
       setDocsError(e.message)
+      setDocFileUploading(false)
     } finally {
       setDocSaving(false)
     }
@@ -888,31 +927,46 @@ export default function DashboardPage() {
                 color: '#fff', fontSize: 12, fontFamily: 'monospace', padding: '8px 10px', marginBottom: 8
               }}
             />
-            <textarea
-              value={docText}
-              onChange={(e) => setDocText(e.target.value)}
-              placeholder="Paste the document text here, or choose a .txt / .md file below"
-              rows={6}
-              style={{
-                width: '100%', boxSizing: 'border-box', background: '#0a0d14', border: '1px solid rgba(255,255,255,0.15)',
-                color: '#fff', fontSize: 12, fontFamily: 'monospace', padding: '8px 10px', marginBottom: 8
-              }}
-            />
+            {docFile ? (
+              <div style={{
+                width: '100%', boxSizing: 'border-box', background: '#0a0d14', border: '1px solid rgba(80,200,220,0.4)',
+                color: '#00c8e0', fontSize: 12, fontFamily: 'monospace', padding: '12px 10px', marginBottom: 8,
+                display: 'flex', alignItems: 'center', gap: 8
+              }}>
+                <span style={{ fontSize: 16 }}>📄</span>
+                <span>{docFile.name} ({(docFile.size / 1024).toFixed(0)} KB)</span>
+                <button
+                  onClick={() => { setDocFile(null); setDocName('') }}
+                  style={{ marginLeft: 'auto', background: 'none', border: 'none', color: 'rgba(255,255,255,0.4)', cursor: 'pointer', fontSize: 14 }}
+                >✕</button>
+              </div>
+            ) : (
+              <textarea
+                value={docText}
+                onChange={(e) => setDocText(e.target.value)}
+                placeholder="Paste text here, or upload a PDF / DOCX / TXT file below"
+                rows={6}
+                style={{
+                  width: '100%', boxSizing: 'border-box', background: '#0a0d14', border: '1px solid rgba(255,255,255,0.15)',
+                  color: '#fff', fontSize: 12, fontFamily: 'monospace', padding: '8px 10px', marginBottom: 8
+                }}
+              />
+            )}
             <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
-              <input type="file" accept=".txt,.md,.markdown,.csv,text/*" onChange={handleDocFile} style={{ fontSize: 11, color: 'rgba(255,255,255,0.5)' }} />
+              <input type="file" accept=".pdf,.docx,.txt,.md,.markdown,.csv,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/*" onChange={handleDocFile} style={{ fontSize: 11, color: 'rgba(255,255,255,0.5)' }} />
               <button
                 onClick={saveProductDoc}
-                disabled={docSaving || docsMeta.docs.length >= docsMeta.limits.maxDocs}
+                disabled={docSaving || (!docFile && !docText) || docsMeta.docs.length >= docsMeta.limits.maxDocs}
                 style={{
                   fontSize: 10, fontWeight: 700, letterSpacing: '0.05em', fontFamily: 'monospace',
                   background: '#00c8e0', border: '1px solid #00c8e0', color: '#0a0d14',
                   padding: '8px 14px', cursor: docSaving ? 'not-allowed' : 'pointer'
                 }}
               >
-                {docSaving ? 'SAVING…' : 'SAVE DOCUMENT'}
+                {docFileUploading ? 'UPLOADING…' : docSaving ? 'SAVING…' : 'SAVE DOCUMENT'}
               </button>
               <span style={{ fontSize: 10, color: 'rgba(255,255,255,0.3)' }}>
-                Up to {docsMeta.limits.maxDocs} documents, {docsMeta.limits.maxCharsPerDoc.toLocaleString()} characters each.
+                PDF, DOCX, TXT, MD, CSV · up to {docsMeta.limits.maxDocs} docs, {docsMeta.limits.maxCharsPerDoc.toLocaleString()} chars each · 5 MB max.
               </span>
             </div>
           </div>

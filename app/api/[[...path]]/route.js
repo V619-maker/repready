@@ -1952,7 +1952,7 @@ Evaluate the sales rep's performance and return JSON with:
     //     'use in practice calls' on (default off).
     // Stored in MongoDB Atlas (encrypted at rest by Atlas). Sent to the AI buyer (ElevenLabs)
     // only via the opt-in /api/product-context. Never sent to Gemini scoring.
-    // Plain text only for now (.txt/.md/pasted) - PDF/DOCX parsing comes later.
+    // Text paste endpoint below; file uploads (PDF/DOCX/TXT) via /product-docs/upload.
     // ---------------------------------------------------------------------
     if (route === '/product-docs' && (method === 'GET' || method === 'POST' || method === 'DELETE')) {
       try {
@@ -2036,6 +2036,125 @@ Evaluate the sales rep's performance and return JSON with:
       } catch (error) {
         console.error('Product docs error:', error?.message)
         return handleCORS(NextResponse.json({ error: "Product documents request failed." }, { status: 500 }))
+      }
+    }
+
+    // ---------------------------------------------------------------------
+    // File upload - POST /api/product-docs/upload
+    // Accepts multipart/form-data with a file (PDF, DOCX, TXT, MD, CSV).
+    // Extracts text server-side, then stores via the same product doc system.
+    // Max file size: 5 MB. Text extracted is validated by the same limits as
+    // the paste endpoint (60K chars per doc, 200K total per workspace).
+    // ---------------------------------------------------------------------
+    if (route === '/product-docs/upload' && method === 'POST') {
+      try {
+        const authedUser = await getAuthedUser()
+        if (!authedUser) {
+          return handleCORS(NextResponse.json({ error: "Unauthorized" }, { status: 401 }))
+        }
+        const workspaceId = authedUser.workspaceId
+        if (!workspaceId) {
+          return handleCORS(NextResponse.json(
+            { error: "Unable to determine a private workspace from this account." }, { status: 400 }
+          ))
+        }
+        if (!canManageProductDocs(authedUser)) {
+          return handleCORS(NextResponse.json({ error: "Forbidden" }, { status: 403 }))
+        }
+
+        const formData = await request.formData()
+        const file = formData.get('file')
+        const docName = formData.get('name')
+
+        if (!file || typeof file === 'string') {
+          return handleCORS(NextResponse.json({ error: "No file provided." }, { status: 400 }))
+        }
+
+        // 5 MB limit
+        const MAX_FILE_BYTES = 5 * 1024 * 1024
+        if (file.size > MAX_FILE_BYTES) {
+          return handleCORS(NextResponse.json(
+            { error: `File too large (${(file.size / 1024 / 1024).toFixed(1)} MB). Maximum is 5 MB.` },
+            { status: 400 }
+          ))
+        }
+
+        const fileName = file.name || 'upload'
+        const ext = fileName.split('.').pop().toLowerCase()
+        let extractedText = ''
+
+        if (['txt', 'md', 'markdown', 'csv'].includes(ext) || (file.type || '').startsWith('text/')) {
+          // Plain text — read directly
+          extractedText = await file.text()
+        } else if (ext === 'pdf' || file.type === 'application/pdf') {
+          // PDF — extract text with pdf-parse
+          const pdfParse = (await import('pdf-parse')).default
+          const buffer = Buffer.from(await file.arrayBuffer())
+          const parsed = await pdfParse(buffer)
+          extractedText = parsed.text
+        } else if (ext === 'docx' || file.type === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document') {
+          // DOCX — extract text with mammoth
+          const mammoth = await import('mammoth')
+          const buffer = Buffer.from(await file.arrayBuffer())
+          const result = await mammoth.extractRawText({ buffer })
+          extractedText = result.value
+        } else {
+          return handleCORS(NextResponse.json(
+            { error: `Unsupported file type: .${ext}. Supported: PDF, DOCX, TXT, MD, CSV.` },
+            { status: 400 }
+          ))
+        }
+
+        // Trim and check we got something
+        extractedText = extractedText.trim()
+        if (!extractedText || extractedText.length < 20) {
+          return handleCORS(NextResponse.json(
+            { error: "Could not extract enough text from this file. The file may be empty, scanned (image-only), or password-protected." },
+            { status: 400 }
+          ))
+        }
+
+        // Use the same validation + quota system as the paste endpoint
+        const LIMITS = PRODUCT_DOC_LIMITS
+        const useName = docName || fileName.replace(/\.[^.]+$/, '')
+        const input = validateProductDocInput(useName, extractedText)
+        if (!input.ok) {
+          return handleCORS(NextResponse.json({ error: input.error }, { status: input.status }))
+        }
+
+        const db = await getDb()
+        const col = db.collection('productDocs')
+        const existing = await col
+          .find({ workspaceId }, { projection: { _id: 0, chars: 1 } })
+          .toArray()
+        const quota = checkProductDocQuota(existing, input.text.length)
+        if (!quota.ok) {
+          return handleCORS(NextResponse.json({ error: quota.error }, { status: quota.status }))
+        }
+
+        const doc = {
+          id: uuidv4(),
+          workspaceId,
+          name: input.name,
+          text: input.text,
+          chars: input.text.length,
+          uploadedBy: authedUser.email,
+          uploadedAt: new Date().toISOString(),
+          sourceFile: fileName,
+          sourceType: ext
+        }
+        await col.insertOne(doc)
+        console.log(`[product-docs] uploaded file=${fileName} type=${ext} id=${doc.id} workspace=${workspaceId} chars=${doc.chars}`)
+        return handleCORS(NextResponse.json({
+          id: doc.id, name: doc.name, chars: doc.chars,
+          uploadedAt: doc.uploadedAt, sourceFile: fileName, extractedChars: extractedText.length
+        }))
+      } catch (error) {
+        console.error('Product docs upload error:', error?.message)
+        return handleCORS(NextResponse.json(
+          { error: "File upload failed. The file may be corrupted or in an unsupported format." },
+          { status: 500 }
+        ))
       }
     }
 
