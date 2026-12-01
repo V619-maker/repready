@@ -172,9 +172,17 @@ export default function MyStatsPage() {
             <h1 className="text-5xl font-bold text-white uppercase italic tracking-tighter">My Stats</h1>
             <p className="text-[#22D3EE] text-[10px] uppercase tracking-[0.4em] mt-2">Performance Telemetry</p>
           </div>
-          <Link href="/deck" className="text-[10px] text-zinc-500 hover:text-[#22D3EE] uppercase tracking-widest transition-colors mt-2">
-            ← Back to Deck
-          </Link>
+          <div className="flex items-center gap-6">
+            <Link href="/dashboard" className="text-[10px] text-zinc-500 hover:text-[#22D3EE] uppercase tracking-widest transition-colors mt-2">
+              Dashboard →
+            </Link>
+            <Link href="/real-calls" className="text-[10px] text-zinc-500 hover:text-[#22D3EE] uppercase tracking-widest transition-colors mt-2">
+              Real Calls →
+            </Link>
+            <Link href="/deck" className="text-[10px] text-zinc-500 hover:text-[#22D3EE] uppercase tracking-widest transition-colors mt-2">
+              ← Back to Deck
+            </Link>
+          </div>
         </header>
 
         {!hasSessions ? (
