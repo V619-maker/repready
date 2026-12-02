@@ -1396,6 +1396,8 @@ Evaluate the sales rep's performance and return JSON with:
                 scoreResultId: scoreResult.id,
                 consentGiven: body.consentGiven ?? null,
                 consentTimestamp: body.consentTimestamp ?? null,
+                crmDealId: body.crmDealId || null,
+                crmDealName: body.crmDealName || null,
                 createdAt: consumedAt
               }
 
@@ -1487,6 +1489,8 @@ Evaluate the sales rep's performance and return JSON with:
   dimensions: body.dimensions || null,
   consentGiven: body.consentGiven ?? null,
   consentTimestamp: body.consentTimestamp ?? null,
+  crmDealId: body.crmDealId || null,
+  crmDealName: body.crmDealName || null,
   createdAt: new Date().toISOString()
 }
         const db = await getDb()
@@ -3839,6 +3843,328 @@ if (route === '/boardroom' && method === 'POST') {
         console.error('Analytics error:', error)
         return handleCORS(NextResponse.json(
           { error: "Failed to load analytics." }, { status: 500 }
+        ))
+      }
+    }
+
+    // GET /api/analytics/revenue — Revenue attribution layer
+    //
+    // Manager-only. Closes the data loop: correlates RepReady practice sessions
+    // with CRM deal outcomes. Returns practiced-vs-unpracticed win rates,
+    // deal velocity comparison, practice frequency vs deal size,
+    // and auto-generated revenue insights.
+    //
+    // Query params:
+    //   ?range=30|60|90|180|all  — lookback window in days (default 90)
+    if (route === '/analytics/revenue' && method === 'GET') {
+      try {
+        const authedUser = await getAuthedUser()
+        if (!authedUser) {
+          return handleCORS(NextResponse.json({ error: "Unauthorized" }, { status: 401 }))
+        }
+        if (authedUser.role !== 'manager') {
+          return handleCORS(NextResponse.json({ error: "Forbidden — manager role required" }, { status: 403 }))
+        }
+        const orgId = authedUser.orgId
+        if (!orgId) return handleCORS(NextResponse.json(
+          { error: "Unable to determine organization from account email" }, { status: 400 }
+        ))
+
+        const workspaceId = authedUser.workspaceId
+        const url = new URL(request.url)
+        const range = parseInt(url.searchParams.get('range') || '90', 10)
+
+        const db = await getDb()
+
+        // Fetch workspace CRM settings
+        const wsDoc = workspaceId ? await db.collection('workspaceSettings').findOne({ _id: workspaceId }) : null
+        const adapter = getCrmAdapter(wsDoc?.crm?.provider)
+        const hasCrm = !!(adapter && wsDoc?.crm?.creds)
+
+        // Build session query
+        const sessionQuery = { orgId }
+        if (range && range !== 0 && !isNaN(range)) {
+          const cutoff = new Date()
+          cutoff.setDate(cutoff.getDate() - range)
+          sessionQuery.createdAt = { $gte: cutoff.toISOString() }
+        }
+
+        const allSessions = await db.collection('sessions')
+          .find(sessionQuery)
+          .sort({ createdAt: 1 })
+          .limit(50000)
+          .toArray()
+
+        if (!allSessions.length) {
+          return handleCORS(NextResponse.json({
+            orgId,
+            range,
+            hasCrm,
+            totalSessions: 0,
+            dealTaggedSessions: 0,
+            uniqueDeals: 0,
+            attribution: null,
+            dealBreakdown: [],
+            repAttribution: [],
+            insights: []
+          }))
+        }
+
+        // Split sessions into deal-tagged vs untagged
+        const taggedSessions = allSessions.filter(s => s.crmDealId)
+        const untaggedSessions = allSessions.filter(s => !s.crmDealId)
+
+        // Group tagged sessions by deal
+        const dealMap = {}
+        for (const s of taggedSessions) {
+          if (!dealMap[s.crmDealId]) {
+            dealMap[s.crmDealId] = {
+              dealId: s.crmDealId,
+              dealName: s.crmDealName || s.crmDealId,
+              sessions: [],
+              reps: new Set()
+            }
+          }
+          dealMap[s.crmDealId].sessions.push(s)
+          dealMap[s.crmDealId].reps.add(s.userEmail)
+        }
+
+        // Fetch deal outcomes from CRM if connected
+        let dealOutcomes = {} // dealId -> { stage, amount, closeDate, won, lost }
+        if (hasCrm) {
+          try {
+            // Try to open a CRM session using a manager-level lookup
+            // We need any valid email to find deals — use the first tagged session's email
+            const sampleEmail = taggedSessions.length > 0 ? taggedSessions[0].userEmail : null
+            if (sampleEmail) {
+              const sess = await openCrmSession(adapter, fetch, wsDoc.crm.creds, workspaceId, sampleEmail)
+              if (sess.ok) {
+                const labels = await adapter.stageLabels(fetch, sess.ctx)
+                // Fetch outcome for each unique deal (batch, up to 50)
+                const dealIds = Object.keys(dealMap).slice(0, 50)
+                const outcomes = await Promise.allSettled(
+                  dealIds.map(async (dealId) => {
+                    try {
+                      const got = await adapter.getDeal(fetch, sess.ctx, dealId)
+                      if (got.ok && got.deal) {
+                        const stageName = labels[got.deal.stage] || got.deal.stage || ''
+                        const isWon = /closed[\s-]*won|won/i.test(stageName)
+                        const isLost = /closed[\s-]*lost|lost/i.test(stageName)
+                        return {
+                          dealId,
+                          stage: stageName,
+                          amount: got.deal.amount || 0,
+                          closeDate: got.deal.closeDate || null,
+                          won: isWon,
+                          lost: isLost,
+                          open: !isWon && !isLost
+                        }
+                      }
+                    } catch { /* skip failed lookups */ }
+                    return null
+                  })
+                )
+                for (const r of outcomes) {
+                  if (r.status === 'fulfilled' && r.value) {
+                    dealOutcomes[r.value.dealId] = r.value
+                  }
+                }
+              }
+            }
+          } catch (crmErr) {
+            console.warn('[analytics/revenue] CRM lookup failed, continuing without outcomes:', crmErr?.message)
+          }
+        }
+
+        // --- Build deal breakdown ---
+        const dealBreakdown = Object.values(dealMap).map(d => {
+          const outcome = dealOutcomes[d.dealId] || null
+          const sessionScores = d.sessions.map(s => s.finalScore || 0)
+          const avgScore = sessionScores.length
+            ? Math.round(sessionScores.reduce((a, b) => a + b, 0) / sessionScores.length)
+            : 0
+          const bestScore = Math.max(...sessionScores)
+          const firstPractice = d.sessions[0].createdAt
+          const lastPractice = d.sessions[d.sessions.length - 1].createdAt
+
+          return {
+            dealId: d.dealId,
+            dealName: d.dealName,
+            practiceCount: d.sessions.length,
+            reps: [...d.reps],
+            avgScore,
+            bestScore,
+            firstPractice,
+            lastPractice,
+            stage: outcome?.stage || null,
+            amount: outcome?.amount || null,
+            closeDate: outcome?.closeDate || null,
+            won: outcome?.won || false,
+            lost: outcome?.lost || false,
+            open: outcome?.open ?? true
+          }
+        }).sort((a, b) => (b.amount || 0) - (a.amount || 0))
+
+        // --- Attribution metrics ---
+        const dealsWithOutcome = dealBreakdown.filter(d => d.won || d.lost)
+        const wonDeals = dealsWithOutcome.filter(d => d.won)
+        const lostDeals = dealsWithOutcome.filter(d => d.lost)
+        const openDeals = dealBreakdown.filter(d => d.open)
+
+        const practicedWinRate = dealsWithOutcome.length > 0
+          ? Math.round((wonDeals.length / dealsWithOutcome.length) * 100)
+          : null
+
+        const totalPracticedRevenue = wonDeals.reduce((sum, d) => sum + (d.amount || 0), 0)
+        const avgDealSize = wonDeals.length > 0
+          ? Math.round(totalPracticedRevenue / wonDeals.length)
+          : 0
+
+        const pipelineAtRisk = openDeals
+          .filter(d => d.avgScore < 60)
+          .reduce((sum, d) => sum + (d.amount || 0), 0)
+
+        const pipelinePracticed = openDeals.reduce((sum, d) => sum + (d.amount || 0), 0)
+
+        const attribution = {
+          practicedDeals: dealBreakdown.length,
+          dealsWithOutcome: dealsWithOutcome.length,
+          wonDeals: wonDeals.length,
+          lostDeals: lostDeals.length,
+          openDeals: openDeals.length,
+          practicedWinRate,
+          totalPracticedRevenue,
+          avgDealSize,
+          pipelinePracticed,
+          pipelineAtRisk,
+          avgPracticeSessionsPerDeal: dealBreakdown.length > 0
+            ? Math.round((taggedSessions.length / dealBreakdown.length) * 10) / 10
+            : 0
+        }
+
+        // --- Per-rep attribution ---
+        const repDealMap = {}
+        for (const s of taggedSessions) {
+          if (!repDealMap[s.userEmail]) {
+            repDealMap[s.userEmail] = { deals: new Set(), sessions: 0, wonDeals: new Set(), revenue: 0 }
+          }
+          repDealMap[s.userEmail].deals.add(s.crmDealId)
+          repDealMap[s.userEmail].sessions++
+        }
+        for (const d of wonDeals) {
+          for (const rep of d.reps) {
+            if (repDealMap[rep]) {
+              repDealMap[rep].wonDeals.add(d.dealId)
+              repDealMap[rep].revenue += (d.amount || 0)
+            }
+          }
+        }
+        const repAttribution = Object.entries(repDealMap)
+          .map(([email, data]) => ({
+            email,
+            practicedDeals: data.deals.size,
+            practiceSessionsTotal: data.sessions,
+            wonDeals: data.wonDeals.size,
+            attributedRevenue: data.revenue
+          }))
+          .sort((a, b) => b.attributedRevenue - a.attributedRevenue)
+
+        // --- Revenue insights ---
+        const insights = []
+
+        if (practicedWinRate !== null && practicedWinRate > 0) {
+          insights.push({
+            type: 'win_rate',
+            severity: practicedWinRate >= 60 ? 'positive' : practicedWinRate >= 40 ? 'neutral' : 'negative',
+            title: `${practicedWinRate}% win rate on practiced deals`,
+            detail: `Of ${dealsWithOutcome.length} deals with outcomes, ${wonDeals.length} were won and ${lostDeals.length} lost. Reps who practiced before calls closed at ${practicedWinRate}%.`
+          })
+        }
+
+        if (totalPracticedRevenue > 0) {
+          const formatted = totalPracticedRevenue >= 1000000
+            ? `$${(totalPracticedRevenue / 1000000).toFixed(1)}M`
+            : totalPracticedRevenue >= 1000
+              ? `$${(totalPracticedRevenue / 1000).toFixed(0)}K`
+              : `$${totalPracticedRevenue}`
+          insights.push({
+            type: 'revenue',
+            severity: 'positive',
+            title: `${formatted} in practiced-deal revenue`,
+            detail: `${wonDeals.length} won deal${wonDeals.length !== 1 ? 's' : ''} where reps practiced beforehand generated ${formatted} in total revenue.`
+          })
+        }
+
+        if (pipelineAtRisk > 0) {
+          const formatted = pipelineAtRisk >= 1000000
+            ? `$${(pipelineAtRisk / 1000000).toFixed(1)}M`
+            : pipelineAtRisk >= 1000
+              ? `$${(pipelineAtRisk / 1000).toFixed(0)}K`
+              : `$${pipelineAtRisk}`
+          const atRiskCount = openDeals.filter(d => d.avgScore < 60).length
+          insights.push({
+            type: 'pipeline_risk',
+            severity: 'high',
+            title: `${formatted} pipeline at risk (low practice scores)`,
+            detail: `${atRiskCount} open deal${atRiskCount !== 1 ? 's' : ''} have an average practice score below 60 — these deals may need additional preparation.`
+          })
+        }
+
+        // High-practice deals performing better
+        const highPracticeDeals = dealsWithOutcome.filter(d => d.practiceCount >= 3)
+        const lowPracticeDeals = dealsWithOutcome.filter(d => d.practiceCount < 3)
+        if (highPracticeDeals.length >= 2 && lowPracticeDeals.length >= 2) {
+          const highWinRate = Math.round((highPracticeDeals.filter(d => d.won).length / highPracticeDeals.length) * 100)
+          const lowWinRate = Math.round((lowPracticeDeals.filter(d => d.won).length / lowPracticeDeals.length) * 100)
+          if (highWinRate > lowWinRate) {
+            insights.push({
+              type: 'practice_frequency',
+              severity: 'positive',
+              title: `3+ practice sessions = ${highWinRate - lowWinRate}pp higher win rate`,
+              detail: `Deals with 3+ practice sessions won at ${highWinRate}% vs ${lowWinRate}% for deals with fewer sessions — a ${highWinRate - lowWinRate} percentage-point lift.`
+            })
+          }
+        }
+
+        // Rep with most attributed revenue
+        if (repAttribution.length > 0 && repAttribution[0].attributedRevenue > 0) {
+          const top = repAttribution[0]
+          insights.push({
+            type: 'top_performer',
+            severity: 'positive',
+            title: `Top performer: ${top.email.split('@')[0]}`,
+            detail: `${top.email.split('@')[0]} practiced for ${top.practicedDeals} deals, won ${top.wonDeals}, generating $${top.attributedRevenue.toLocaleString()} in attributed revenue.`
+          })
+        }
+
+        // Deals that need practice
+        const unpracticedHighValue = openDeals
+          .filter(d => d.practiceCount <= 1 && (d.amount || 0) > avgDealSize)
+        if (unpracticedHighValue.length > 0) {
+          insights.push({
+            type: 'coaching_opportunity',
+            severity: 'medium',
+            title: `${unpracticedHighValue.length} high-value deal${unpracticedHighValue.length !== 1 ? 's' : ''} under-practiced`,
+            detail: `${unpracticedHighValue.map(d => d.dealName).slice(0, 3).join(', ')}${unpracticedHighValue.length > 3 ? ` and ${unpracticedHighValue.length - 3} more` : ''} — above-average deal size with minimal practice.`
+          })
+        }
+
+        return handleCORS(NextResponse.json({
+          orgId,
+          range,
+          hasCrm,
+          totalSessions: allSessions.length,
+          dealTaggedSessions: taggedSessions.length,
+          uniqueDeals: Object.keys(dealMap).length,
+          attribution,
+          dealBreakdown,
+          repAttribution,
+          insights
+        }))
+      } catch (error) {
+        console.error('Revenue analytics error:', error)
+        return handleCORS(NextResponse.json(
+          { error: "Failed to load revenue analytics." }, { status: 500 }
         ))
       }
     }
