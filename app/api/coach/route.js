@@ -1,5 +1,17 @@
 import { NextResponse } from "next/server";
 import { getAuthedEmail } from "@/lib/auth";
+import { checkRateLimit, RATE_LIMITS } from "@/lib/rateLimit.mjs";
+import { MongoClient } from "mongodb";
+
+let cachedCoachClient = null;
+async function getCoachDb() {
+  if (!cachedCoachClient) {
+    const client = new MongoClient(process.env.MONGO_URL);
+    await client.connect();
+    cachedCoachClient = client;
+  }
+  return cachedCoachClient.db(process.env.DB_NAME || 'repready');
+}
 const GEMINI_MODEL = "gemini-2.5-flash";
 export async function POST(request) {
   // Sprint 27 audit flagged this endpoint as unauthenticated + unrate-limited
@@ -14,6 +26,29 @@ export async function POST(request) {
   const authedEmail = await getAuthedEmail();
   if (!authedEmail) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  // Rate limit: Gemini call, same limits as /boardroom (Sprint 83)
+  try {
+    const db = await getCoachDb();
+    const cfg = RATE_LIMITS.coach;
+    const rl = await checkRateLimit(db, {
+      key: authedEmail,
+      endpoint: 'coach',
+      limit: cfg.limit,
+      windowSeconds: cfg.windowSeconds,
+    });
+    if (!rl.allowed) {
+      const res = NextResponse.json(
+        { error: 'Too many requests. Please try again later.' },
+        { status: 429 }
+      );
+      res.headers.set('Retry-After', String(rl.retryAfterSeconds || cfg.windowSeconds));
+      return res;
+    }
+  } catch (e) {
+    // Rate limit check failed — allow the request through rather than blocking
+    console.error('Rate limit check failed for /coach:', e.message);
   }
 
   let body;
