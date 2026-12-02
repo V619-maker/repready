@@ -10,7 +10,7 @@ import { getAuthedEmail, getAuthedUser } from '@/lib/auth'
 import { PRODUCT_DOC_LIMITS, canManageProductDocs, validateProductDocInput, checkProductDocQuota, buildProductContext, NO_PRODUCT_CONTEXT } from '@/lib/productDocs.mjs'
 import { validateIntegrationUrl, maskUrl, generateWebhookSecret, signBody, buildSessionPayload, buildTestPayload, formatSlack, formatTeams, isPrivateOrLocalAddress, toCsv } from '@/lib/webhooks.mjs'
 import { validateScenarioInput, buildScenarioBrief, NO_SCENARIO, SCENARIO_LIMITS } from '@/lib/scenarios.mjs'
-import { validateAssignmentInput, evaluateAssignment, assignmentsForRep, ASSIGNMENT_LIMITS } from '@/lib/assignments.mjs'
+import { validateAssignmentInput, evaluateAssignment, assignmentsForRep, ASSIGNMENT_LIMITS, ASSIGNMENT_PERSONAS } from '@/lib/assignments.mjs'
 import { parseGongCreds, maskGong, isValidGongCallId, verifyGong, findGongUserId, forgetGongUsers, listGongCalls, getGongCall, isRepsCall, getGongTranscript, buildLabeledLines, GONG_MAX_TRANSCRIPT_CHARS } from '@/lib/gong.mjs'
 import { getCrmAdapter, CRM_PROVIDERS, buildDealContext, NO_DEAL_CONTEXT, openCrmSession, forgetCrmSession } from '@/lib/crm.mjs'
 import { MAX_RUNS as CONSISTENCY_MAX_RUNS, SAMPLE_TRANSCRIPTS, summarizeRuns } from '@/lib/scoreConsistency.mjs'
@@ -2963,6 +2963,272 @@ Evaluate the sales rep's performance and return JSON with:
       } catch (error) {
         console.error('Assignments error:', error?.message)
         return handleCORS(NextResponse.json({ error: "Assignments request failed." }, { status: 500 }))
+      }
+    }
+
+    // ---------------------------------------------------------------------
+    // Automated Practice Assignment Rules (Sprint 88 — Phase 5).
+    // Managers define rules that auto-generate assignments when coaching data
+    // matches conditions: skill drops below threshold, inactivity exceeds days,
+    // or overall score falls below a floor. Rules run when GET /api/admin/assignment-rules/evaluate
+    // is called (can be triggered from the dashboard or on a schedule).
+    //   Manager: GET/POST/PUT/DELETE /api/admin/assignment-rules
+    //   Manager: POST /api/admin/assignment-rules/evaluate (run rules now)
+    // Auto-generated assignments land in the existing assignments collection
+    // with an autoRuleId field linking back to the rule that created them.
+    // ---------------------------------------------------------------------
+    if (route === '/admin/assignment-rules' || route === '/admin/assignment-rules/evaluate') {
+      try {
+        const authedUser = await getAuthedUser()
+        if (!authedUser) return handleCORS(NextResponse.json({ error: "Unauthorized" }, { status: 401 }))
+        if (authedUser.role !== 'manager') return handleCORS(NextResponse.json({ error: "Forbidden" }, { status: 403 }))
+        const orgId = authedUser.orgId
+        if (!orgId) return handleCORS(NextResponse.json({ error: "Unable to determine organization" }, { status: 400 }))
+        const sharedOrg = authedUser.isPersonalWorkspace === true
+        if (sharedOrg) return handleCORS(NextResponse.json({ error: "Assignment rules need a company email domain." }, { status: 400 }))
+        const db = await getDb()
+        const rlRes = await enforceRateLimit(request, db, authedUser.email, (method === 'GET') ? 'adminRead' : 'adminWrite')
+        if (rlRes) return handleCORS(rlRes)
+        const rcol = db.collection('assignmentRules')
+
+        // ---- Evaluate rules: run all active rules and create assignments ----
+        if (route === '/admin/assignment-rules/evaluate' && method === 'POST') {
+          const rules = await rcol.find({ orgId, enabled: true }).toArray()
+          if (!rules.length) return handleCORS(NextResponse.json({ created: 0, evaluated: 0, details: [] }))
+
+          const now = Date.now()
+          const range = 90 // evaluate last 90 days of sessions
+          const cutoff = new Date(now - range * 86400000).toISOString()
+          const sessions = await db.collection('sessions')
+            .find({ orgId, createdAt: { $gte: cutoff } }, { projection: { userEmail: 1, persona: 1, finalScore: 1, scores: 1, createdAt: 1 } })
+            .limit(50000).toArray()
+
+          const knownReps = [...new Set(sessions.map(s => String(s.userEmail || '').toLowerCase()).filter(Boolean))]
+          const byEmail = {}
+          for (const s of sessions) {
+            const e = String(s.userEmail || '').toLowerCase()
+            if (e) (byEmail[e] = byEmail[e] || []).push(s)
+          }
+
+          // Existing auto-assignments still open (to avoid duplicates)
+          const acol = db.collection('assignments')
+          const existingAuto = await acol.find({ orgId, autoRuleId: { $exists: true } }).toArray()
+          const autoKey = (ruleId, repEmail) => `${ruleId}::${repEmail}`
+          const existingKeys = new Set(existingAuto.map(a => {
+            const targets = a.assignees?.length ? a.assignees : knownReps
+            return targets.map(t => autoKey(a.autoRuleId, t))
+          }).flat())
+
+          const DIMENSION_KEYS = DEFAULT_CRITERIA.map(c => c.key)
+          const created = []
+
+          for (const rule of rules) {
+            // Determine which reps to check
+            const repsToCheck = rule.targetReps?.length ? rule.targetReps : knownReps
+
+            for (const repEmail of repsToCheck) {
+              const repSessions = byEmail[repEmail] || []
+              if (!repSessions.length && rule.triggerType !== 'inactivity') continue
+
+              // Skip if assignment already exists for this rule+rep
+              if (existingKeys.has(autoKey(rule.id, repEmail))) continue
+
+              let shouldTrigger = false
+              let triggerReason = ''
+
+              if (rule.triggerType === 'skill_below') {
+                // Trigger if rep's avg score in a specific dimension is below threshold
+                const dim = rule.triggerDimension
+                if (dim && DIMENSION_KEYS.includes(dim)) {
+                  const scores = repSessions
+                    .map(s => s.scores?.[dim])
+                    .filter(v => typeof v === 'number')
+                  if (scores.length >= 2) {
+                    const avg = Math.round(scores.reduce((a, b) => a + b, 0) / scores.length)
+                    if (avg < (rule.triggerThreshold || 60)) {
+                      shouldTrigger = true
+                      const dimName = DEFAULT_CRITERIA.find(c => c.key === dim)?.name || dim
+                      triggerReason = `${dimName} avg is ${avg} (below ${rule.triggerThreshold || 60})`
+                    }
+                  }
+                }
+              } else if (rule.triggerType === 'overall_below') {
+                // Trigger if rep's overall avg score is below threshold
+                const scores = repSessions
+                  .map(s => Number(s.finalScore) || 0)
+                  .filter(v => v > 0)
+                if (scores.length >= 2) {
+                  const avg = Math.round(scores.reduce((a, b) => a + b, 0) / scores.length)
+                  if (avg < (rule.triggerThreshold || 50)) {
+                    shouldTrigger = true
+                    triggerReason = `Overall avg is ${avg} (below ${rule.triggerThreshold || 50})`
+                  }
+                }
+              } else if (rule.triggerType === 'inactivity') {
+                // Trigger if rep hasn't practiced in N days
+                const inactiveDays = rule.triggerThreshold || 14
+                const lastSession = repSessions.sort((a, b) => b.createdAt?.localeCompare?.(a.createdAt) || 0)[0]
+                const daysSince = lastSession
+                  ? Math.floor((now - Date.parse(lastSession.createdAt)) / 86400000)
+                  : 999
+                if (daysSince >= inactiveDays) {
+                  shouldTrigger = true
+                  triggerReason = lastSession
+                    ? `Inactive for ${daysSince} days (threshold: ${inactiveDays})`
+                    : `No practice sessions found`
+                }
+              } else if (rule.triggerType === 'regression') {
+                // Trigger if rep's recent scores (last 5) are lower than their earlier scores
+                const sorted = [...repSessions].sort((a, b) => a.createdAt?.localeCompare?.(b.createdAt) || 0)
+                if (sorted.length >= 6) {
+                  const recent5 = sorted.slice(-5).map(s => Number(s.finalScore) || 0)
+                  const earlier = sorted.slice(0, -5).map(s => Number(s.finalScore) || 0)
+                  const recentAvg = recent5.reduce((a, b) => a + b, 0) / recent5.length
+                  const earlierAvg = earlier.reduce((a, b) => a + b, 0) / earlier.length
+                  const drop = Math.round(earlierAvg - recentAvg)
+                  if (drop >= (rule.triggerThreshold || 10)) {
+                    shouldTrigger = true
+                    triggerReason = `Score dropped ${drop} points (${Math.round(earlierAvg)} → ${Math.round(recentAvg)})`
+                  }
+                }
+              }
+
+              if (shouldTrigger) {
+                // Calculate due date: rule.dueDaysFromNow days from now
+                const dueDays = rule.dueDaysFromNow || 7
+                const dueDate = new Date(now + dueDays * 86400000).toISOString().split('T')[0]
+
+                const assignment = {
+                  id: uuidv4(),
+                  orgId,
+                  autoRuleId: rule.id,
+                  autoRuleName: rule.name,
+                  triggerReason,
+                  createdBy: `auto:${rule.name}`,
+                  createdAt: new Date(now).toISOString(),
+                  title: rule.assignmentTitle || `Auto: ${rule.name}`,
+                  persona: rule.assignmentPersona || 'sandra',
+                  focus: rule.assignmentFocus || null,
+                  note: `Auto-assigned: ${triggerReason}`,
+                  dueDate,
+                  minScore: rule.assignmentMinScore || null,
+                  assignees: [repEmail],
+                }
+                await acol.insertOne(assignment)
+                created.push({ repEmail, ruleName: rule.name, reason: triggerReason, assignmentId: assignment.id })
+                existingKeys.add(autoKey(rule.id, repEmail))
+              }
+            }
+          }
+
+          console.log(`[assignment-rules] evaluated ${rules.length} rules, created ${created.length} assignments for org=${orgId}`)
+          return handleCORS(NextResponse.json({ evaluated: rules.length, created: created.length, details: created }))
+        }
+
+        // ---- CRUD for rules ----
+        if (method === 'GET') {
+          const rules = await rcol.find({ orgId }).sort({ createdAt: -1 }).limit(50).toArray()
+          // Count how many auto-assignments each rule has generated
+          const acol = db.collection('assignments')
+          const enriched = []
+          for (const r of rules) {
+            const autoCount = await acol.countDocuments({ orgId, autoRuleId: r.id })
+            enriched.push({
+              id: r.id, name: r.name, enabled: r.enabled,
+              triggerType: r.triggerType, triggerDimension: r.triggerDimension, triggerThreshold: r.triggerThreshold,
+              targetReps: r.targetReps || [],
+              assignmentTitle: r.assignmentTitle, assignmentPersona: r.assignmentPersona,
+              assignmentFocus: r.assignmentFocus, assignmentMinScore: r.assignmentMinScore,
+              dueDaysFromNow: r.dueDaysFromNow || 7,
+              createdAt: r.createdAt, createdBy: r.createdBy,
+              autoAssignmentsCreated: autoCount,
+            })
+          }
+          return handleCORS(NextResponse.json({ rules: enriched }))
+        }
+
+        if (method === 'POST') {
+          const body = await request.json()
+          const name = String(body.name || '').trim().slice(0, 100)
+          if (!name) return handleCORS(NextResponse.json({ error: 'Rule needs a name.' }, { status: 400 }))
+          const validTriggers = ['skill_below', 'overall_below', 'inactivity', 'regression']
+          if (!validTriggers.includes(body.triggerType)) {
+            return handleCORS(NextResponse.json({ error: `triggerType must be one of: ${validTriggers.join(', ')}` }, { status: 400 }))
+          }
+          if (body.triggerType === 'skill_below') {
+            const validDims = DEFAULT_CRITERIA.map(c => c.key)
+            if (!validDims.includes(body.triggerDimension)) {
+              return handleCORS(NextResponse.json({ error: `triggerDimension must be one of: ${validDims.join(', ')}` }, { status: 400 }))
+            }
+          }
+          const threshold = Number(body.triggerThreshold)
+          if (!Number.isFinite(threshold) || threshold < 1 || threshold > 100) {
+            return handleCORS(NextResponse.json({ error: 'triggerThreshold must be 1-100.' }, { status: 400 }))
+          }
+          if (!ASSIGNMENT_PERSONAS.includes(body.assignmentPersona)) {
+            return handleCORS(NextResponse.json({ error: 'Choose a valid buyer persona.' }, { status: 400 }))
+          }
+          const count = await rcol.countDocuments({ orgId })
+          if (count >= 20) return handleCORS(NextResponse.json({ error: 'Max 20 rules per org.' }, { status: 409 }))
+
+          const targetReps = Array.isArray(body.targetReps)
+            ? body.targetReps.filter(e => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)).slice(0, 100)
+            : []
+
+          const doc = {
+            id: uuidv4(),
+            orgId,
+            name,
+            enabled: body.enabled !== false,
+            triggerType: body.triggerType,
+            triggerDimension: body.triggerDimension || null,
+            triggerThreshold: Math.round(threshold),
+            targetReps,
+            assignmentTitle: String(body.assignmentTitle || `Practice: ${name}`).trim().slice(0, 120),
+            assignmentPersona: body.assignmentPersona,
+            assignmentFocus: String(body.assignmentFocus || '').trim().slice(0, 60) || null,
+            assignmentMinScore: body.assignmentMinScore ? Math.min(100, Math.max(1, Math.round(Number(body.assignmentMinScore)))) : null,
+            dueDaysFromNow: Math.min(90, Math.max(1, Math.round(Number(body.dueDaysFromNow) || 7))),
+            createdAt: new Date().toISOString(),
+            createdBy: authedUser.email,
+          }
+          await rcol.insertOne(doc)
+          console.log(`[assignment-rules] created rule "${name}" org=${orgId}`)
+          return handleCORS(NextResponse.json({ id: doc.id }))
+        }
+
+        if (method === 'PUT') {
+          const body = await request.json()
+          const id = body.id || new URL(request.url).searchParams.get('id')
+          if (!id) return handleCORS(NextResponse.json({ error: 'Rule id required.' }, { status: 400 }))
+          const existing = await rcol.findOne({ id, orgId })
+          if (!existing) return handleCORS(NextResponse.json({ error: 'Rule not found.' }, { status: 404 }))
+          const updates = {}
+          if (body.enabled !== undefined) updates.enabled = !!body.enabled
+          if (body.name) updates.name = String(body.name).trim().slice(0, 100)
+          if (body.triggerThreshold !== undefined) {
+            const t = Number(body.triggerThreshold)
+            if (Number.isFinite(t) && t >= 1 && t <= 100) updates.triggerThreshold = Math.round(t)
+          }
+          if (body.assignmentPersona && ASSIGNMENT_PERSONAS.includes(body.assignmentPersona)) updates.assignmentPersona = body.assignmentPersona
+          if (body.dueDaysFromNow !== undefined) updates.dueDaysFromNow = Math.min(90, Math.max(1, Math.round(Number(body.dueDaysFromNow) || 7)))
+          if (Object.keys(updates).length) {
+            await rcol.updateOne({ id, orgId }, { $set: updates })
+          }
+          return handleCORS(NextResponse.json({ updated: true }))
+        }
+
+        if (method === 'DELETE') {
+          const id = new URL(request.url).searchParams.get('id') || ''
+          const r = await rcol.deleteOne({ id, orgId })
+          if (!r.deletedCount) return handleCORS(NextResponse.json({ error: 'Rule not found.' }, { status: 404 }))
+          return handleCORS(NextResponse.json({ deleted: true }))
+        }
+
+        return handleCORS(NextResponse.json({ error: "Not found" }, { status: 404 }))
+      } catch (error) {
+        console.error('Assignment rules error:', error?.message)
+        return handleCORS(NextResponse.json({ error: "Assignment rules request failed." }, { status: 500 }))
       }
     }
 
