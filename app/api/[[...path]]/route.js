@@ -705,7 +705,7 @@ function applyCorsOriginPolicy(response, request) {
 
 // Route handler function
 async function handleRouteInternal(request, { params }) {
-  const { path = [] } = params
+  const { path = [] } = await params
   const route = `/${path.join('/')}`
   const method = request.method
 
