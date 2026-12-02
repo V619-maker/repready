@@ -1672,6 +1672,8 @@ Evaluate the sales rep's performance and return JSON with:
           { error: "Unable to determine organization from account email" }, { status: 400 }
         ))
         const db = await getDb()
+        const rlRes = await enforceRateLimit(request, db, authedUser.email, 'adminRead')
+        if (rlRes) return handleCORS(rlRes)
         const sessions = await db.collection('sessions').find({ orgId }).sort({ createdAt: -1 }).limit(20000).toArray()
         const reps = groupRepsFromSessions(sessions)
 
@@ -1744,6 +1746,7 @@ Evaluate the sales rep's performance and return JSON with:
         if (authedUser.role !== 'manager') {
           return handleCORS(NextResponse.json({ error: "Forbidden" }, { status: 403 }))
         }
+        { const rlDb = await getDb(); const rlRes = await enforceRateLimit(request, rlDb, authedUser.email, 'adminWrite'); if (rlRes) return handleCORS(rlRes) }
 
         const body = await request.json()
         const targetEmail = typeof body.targetEmail === 'string' ? body.targetEmail.trim() : ''
@@ -1834,6 +1837,8 @@ Evaluate the sales rep's performance and return JSON with:
           { error: "Unable to determine organization from account email" }, { status: 400 }
         ))
         const db = await getDb()
+        const rlRes = await enforceRateLimit(request, db, authedUser.email, 'adminRead')
+        if (rlRes) return handleCORS(rlRes)
         const doc = await db.collection('orgCriteria').findOne({ _id: orgId })
         const isDefault = !doc || !Array.isArray(doc.criteria) || !doc.criteria.length
         return handleCORS(NextResponse.json({
@@ -1866,6 +1871,7 @@ Evaluate the sales rep's performance and return JSON with:
         if (!orgId) return handleCORS(NextResponse.json(
           { error: "Unable to determine organization from account email" }, { status: 400 }
         ))
+        { const rlDb = await getDb(); const rlRes = await enforceRateLimit(request, rlDb, authedUser.email, 'adminWrite'); if (rlRes) return handleCORS(rlRes) }
 
         const body = await request.json()
         const rawCriteria = Array.isArray(body.criteria) ? body.criteria : []
@@ -1925,6 +1931,8 @@ Evaluate the sales rep's performance and return JSON with:
           { error: "Unable to determine organization from account email" }, { status: 400 }
         ))
         const db = await getDb()
+        const rlRes = await enforceRateLimit(request, db, authedUser.email, 'adminWrite')
+        if (rlRes) return handleCORS(rlRes)
         await db.collection('orgCriteria').deleteOne({ _id: orgId })
         return handleCORS(NextResponse.json({ orgId, criteria: DEFAULT_CRITERIA }))
       } catch (error) {
@@ -2255,6 +2263,7 @@ Evaluate the sales rep's performance and return JSON with:
         if (!orgId) return handleCORS(NextResponse.json(
           { error: "Unable to determine organization from account email" }, { status: 400 }
         ))
+        { const rlDb = await getDb(); const rlRes = await enforceRateLimit(request, rlDb, authedUser.email, 'adminRead'); if (rlRes) return handleCORS(rlRes) }
         const url = new URL(request.url)
         const runs = Math.min(CONSISTENCY_MAX_RUNS, Math.max(2, parseInt(url.searchParams.get('runs') || '10', 10) || 10))
 
@@ -2337,6 +2346,8 @@ Evaluate the sales rep's performance and return JSON with:
           return handleCORS(NextResponse.json({ error: "Forbidden" }, { status: 403 }))
         }
         const db = await getDb()
+        const rlRes = await enforceRateLimit(request, db, authedUser.email, method === 'GET' ? 'adminRead' : 'adminWrite')
+        if (rlRes) return handleCORS(rlRes)
         const settingsCol = db.collection('workspaceSettings')
         const KINDS = { slack: 'slackUrl', teams: 'teamsUrl', webhook: 'webhookUrl' }
         const view = (cfg) => ({
@@ -2432,6 +2443,8 @@ Evaluate the sales rep's performance and return JSON with:
           ? { orgId: authedUser.orgId, userEmail: authedUser.email }
           : { orgId: authedUser.orgId }
         const db = await getDb()
+        const rlRes = await enforceRateLimit(request, db, authedUser.email, 'adminRead')
+        if (rlRes) return handleCORS(rlRes)
         const rows = await db.collection('sessions')
           .find(filter, { projection: { _id: 0 } })
           .sort({ createdAt: -1 })
@@ -2478,6 +2491,8 @@ Evaluate the sales rep's performance and return JSON with:
           return handleCORS(NextResponse.json({ error: "Forbidden" }, { status: 403 }))
         }
         const db = await getDb()
+        const rlRes = await enforceRateLimit(request, db, authedUser.email, method === 'GET' ? 'adminRead' : 'adminWrite')
+        if (rlRes) return handleCORS(rlRes)
         const col = db.collection('workspaceSettings')
         const status = async () => {
           const doc = await col.findOne({ _id: workspaceId })
@@ -2695,6 +2710,8 @@ Evaluate the sales rep's performance and return JSON with:
           return handleCORS(NextResponse.json({ error: "Forbidden" }, { status: 403 }))
         }
         const db = await getDb()
+        const rlRes = await enforceRateLimit(request, db, authedUser.email, method === 'GET' ? 'adminRead' : 'adminWrite')
+        if (rlRes) return handleCORS(rlRes)
         const col = db.collection('workspaceSettings')
         const status = async () => {
           const doc = await col.findOne({ _id: workspaceId })
@@ -2875,6 +2892,8 @@ Evaluate the sales rep's performance and return JSON with:
         }
         const sharedOrg = authedUser.isPersonalWorkspace === true
         const db = await getDb()
+        const rlRes = await enforceRateLimit(request, db, authedUser.email, (route === '/assignments/mine' || method === 'GET') ? 'adminRead' : 'adminWrite')
+        if (rlRes) return handleCORS(rlRes)
         const acol = db.collection('assignments')
 
         if (route === '/assignments/mine') {
@@ -3404,6 +3423,11 @@ if (route === '/boardroom' && method === 'POST') {
     if (!orgId) return handleCORS(NextResponse.json(
       { error: "Unable to determine organization from account email" }, { status: 400 }
     ))
+
+    // Rate limit: expensive Gemini scoring call (Sprint 83)
+    const rlDb = await getDb()
+    const rlRes = await enforceRateLimit(request, rlDb, authedUser.email, 'boardroom')
+    if (rlRes) return handleCORS(rlRes)
 
     const body = await request.json()
     const { transcript, persona } = body
