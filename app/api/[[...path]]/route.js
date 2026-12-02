@@ -4493,6 +4493,248 @@ if (route === '/boardroom' && method === 'POST') {
       }
     }
 
+    // GET /api/analytics/benchmarks — Team Benchmarks & Comparisons
+    //
+    // Manager-only. Computes percentile rankings per scoring dimension
+    // across the org, team-wide distribution curves, top/bottom performers,
+    // and a leaderboard sorted by composite score.
+    //
+    // Query params:
+    //   ?range=30|60|90|180|all  — lookback window in days (default 90)
+    if (route === '/analytics/benchmarks' && method === 'GET') {
+      try {
+        const authedUser = await getAuthedUser()
+        if (!authedUser) {
+          return handleCORS(NextResponse.json({ error: "Unauthorized" }, { status: 401 }))
+        }
+        if (authedUser.role !== 'manager') {
+          return handleCORS(NextResponse.json({ error: "Forbidden — manager role required" }, { status: 403 }))
+        }
+        const orgId = authedUser.orgId
+        if (!orgId) return handleCORS(NextResponse.json(
+          { error: "Unable to determine organization from account email" }, { status: 400 }
+        ))
+
+        const url = new URL(request.url)
+        const range = parseInt(url.searchParams.get('range') || '90', 10)
+
+        const db = await getDb()
+        const criteria = await getCriteriaForOrg(orgId)
+        const DIMENSION_KEYS = criteria.map(c => c.key)
+
+        // Build session query
+        const sessionQuery = { orgId }
+        if (range && range !== 0 && !isNaN(range)) {
+          const cutoff = new Date()
+          cutoff.setDate(cutoff.getDate() - range)
+          sessionQuery.createdAt = { $gte: cutoff.toISOString() }
+        }
+
+        const allSessions = await db.collection('sessions')
+          .find(sessionQuery)
+          .sort({ createdAt: 1 })
+          .limit(50000)
+          .toArray()
+
+        if (!allSessions.length) {
+          return handleCORS(NextResponse.json({
+            orgId, range, totalSessions: 0,
+            leaderboard: [], dimensionBenchmarks: [], distribution: [],
+            teamOverall: null, criteria
+          }))
+        }
+
+        // --- Group sessions by rep ---
+        const repMap = {}
+        for (const s of allSessions) {
+          if (!repMap[s.userEmail]) repMap[s.userEmail] = []
+          repMap[s.userEmail].push(s)
+        }
+
+        const repEmails = Object.keys(repMap)
+        const totalReps = repEmails.length
+
+        // --- Compute per-rep stats ---
+        const repStats = repEmails.map(email => {
+          const sessions = repMap[email]
+          sessions.sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt))
+
+          const scores = sessions.map(s => s.finalScore || 0)
+          const avgScore = Math.round(scores.reduce((a, b) => a + b, 0) / scores.length)
+          const latestScore = scores[scores.length - 1]
+          const bestScore = Math.max(...scores)
+
+          // Dimension averages for this rep
+          const dimAvgs = {}
+          for (const k of DIMENSION_KEYS) {
+            const dimScores = sessions
+              .filter(s => s.dimensions && typeof s.dimensions[k] === 'number')
+              .map(s => s.dimensions[k])
+            dimAvgs[k] = dimScores.length > 0
+              ? Math.round(dimScores.reduce((a, b) => a + b, 0) / dimScores.length)
+              : null
+          }
+
+          // Improvement velocity: last 5 avg vs first 5 avg
+          const first5 = scores.slice(0, Math.min(5, Math.ceil(scores.length / 2)))
+          const last5 = scores.slice(-Math.min(5, Math.ceil(scores.length / 2)))
+          const first5Avg = Math.round(first5.reduce((a, b) => a + b, 0) / first5.length)
+          const last5Avg = Math.round(last5.reduce((a, b) => a + b, 0) / last5.length)
+          const velocity = last5Avg - first5Avg
+
+          // Practice frequency
+          const firstDate = new Date(sessions[0].createdAt)
+          const lastDate = new Date(sessions[sessions.length - 1].createdAt)
+          const weekSpan = Math.max(1, (lastDate - firstDate) / (7 * 24 * 60 * 60 * 1000))
+          const sessionsPerWeek = Math.round((sessions.length / weekSpan) * 10) / 10
+
+          return {
+            email,
+            totalSessions: sessions.length,
+            avgScore,
+            latestScore,
+            bestScore,
+            velocity,
+            sessionsPerWeek,
+            dimensionAvgs: dimAvgs,
+            lastPracticed: sessions[sessions.length - 1].createdAt
+          }
+        })
+
+        // --- Percentile rankings ---
+        // For each dimension and overall score, compute percentile for each rep
+        // Percentile = (number of reps with lower score / total reps) * 100
+        function computePercentile(values, targetValue) {
+          const below = values.filter(v => v < targetValue).length
+          return Math.round((below / values.length) * 100)
+        }
+
+        const allAvgScores = repStats.map(r => r.avgScore)
+        for (const rep of repStats) {
+          rep.overallPercentile = computePercentile(allAvgScores, rep.avgScore)
+          rep.dimensionPercentiles = {}
+          for (const k of DIMENSION_KEYS) {
+            const dimValues = repStats.filter(r => r.dimensionAvgs[k] != null).map(r => r.dimensionAvgs[k])
+            if (rep.dimensionAvgs[k] != null && dimValues.length > 1) {
+              rep.dimensionPercentiles[k] = computePercentile(dimValues, rep.dimensionAvgs[k])
+            } else {
+              rep.dimensionPercentiles[k] = null
+            }
+          }
+        }
+
+        // --- Leaderboard (sorted by avgScore descending, with rank) ---
+        const leaderboard = repStats
+          .sort((a, b) => b.avgScore - a.avgScore)
+          .map((rep, i) => ({
+            rank: i + 1,
+            email: rep.email,
+            avgScore: rep.avgScore,
+            latestScore: rep.latestScore,
+            bestScore: rep.bestScore,
+            totalSessions: rep.totalSessions,
+            velocity: rep.velocity,
+            sessionsPerWeek: rep.sessionsPerWeek,
+            overallPercentile: rep.overallPercentile,
+            dimensionAvgs: rep.dimensionAvgs,
+            dimensionPercentiles: rep.dimensionPercentiles,
+            lastPracticed: rep.lastPracticed
+          }))
+
+        // --- Dimension Benchmarks (team-wide stats per dimension) ---
+        const dimensionBenchmarks = DIMENSION_KEYS.map(k => {
+          const values = repStats
+            .filter(r => r.dimensionAvgs[k] != null)
+            .map(r => r.dimensionAvgs[k])
+            .sort((a, b) => a - b)
+
+          if (values.length === 0) return { key: k, name: criteria.find(c => c.key === k)?.name || k, stats: null }
+
+          const sum = values.reduce((a, b) => a + b, 0)
+          const avg = Math.round(sum / values.length)
+          const median = values.length % 2 === 0
+            ? Math.round((values[values.length / 2 - 1] + values[values.length / 2]) / 2)
+            : values[Math.floor(values.length / 2)]
+          const min = values[0]
+          const max = values[values.length - 1]
+          const p25 = values[Math.floor(values.length * 0.25)] || min
+          const p75 = values[Math.floor(values.length * 0.75)] || max
+
+          // Top and bottom reps for this dimension
+          const sortedByDim = repStats
+            .filter(r => r.dimensionAvgs[k] != null)
+            .sort((a, b) => b.dimensionAvgs[k] - a.dimensionAvgs[k])
+          const topRep = sortedByDim[0]
+          const bottomRep = sortedByDim[sortedByDim.length - 1]
+
+          return {
+            key: k,
+            name: criteria.find(c => c.key === k)?.name || k,
+            stats: { avg, median, min, max, p25, p75, count: values.length },
+            topPerformer: topRep ? { email: topRep.email, score: topRep.dimensionAvgs[k] } : null,
+            bottomPerformer: bottomRep ? { email: bottomRep.email, score: bottomRep.dimensionAvgs[k] } : null
+          }
+        })
+
+        // --- Score Distribution (histogram buckets for overall scores) ---
+        const buckets = [
+          { label: '0-20', min: 0, max: 20 },
+          { label: '21-40', min: 21, max: 40 },
+          { label: '41-60', min: 41, max: 60 },
+          { label: '61-80', min: 61, max: 80 },
+          { label: '81-100', min: 81, max: 100 }
+        ]
+        const distribution = buckets.map(b => ({
+          label: b.label,
+          count: repStats.filter(r => r.avgScore >= b.min && r.avgScore <= b.max).length
+        }))
+
+        // --- Team Overall Summary ---
+        const teamAvgScore = Math.round(allAvgScores.reduce((a, b) => a + b, 0) / allAvgScores.length)
+        const teamDimAvgs = {}
+        for (const k of DIMENSION_KEYS) {
+          const vals = repStats.filter(r => r.dimensionAvgs[k] != null).map(r => r.dimensionAvgs[k])
+          teamDimAvgs[k] = vals.length > 0 ? Math.round(vals.reduce((a, b) => a + b, 0) / vals.length) : null
+        }
+
+        // Best/weakest dimension team-wide
+        let teamWeakest = null, teamStrongest = null, minTeam = Infinity, maxTeam = -1
+        for (const k of DIMENSION_KEYS) {
+          if (teamDimAvgs[k] != null) {
+            if (teamDimAvgs[k] < minTeam) { minTeam = teamDimAvgs[k]; teamWeakest = k }
+            if (teamDimAvgs[k] > maxTeam) { maxTeam = teamDimAvgs[k]; teamStrongest = k }
+          }
+        }
+
+        const teamOverall = {
+          totalReps,
+          totalSessions: allSessions.length,
+          avgScore: teamAvgScore,
+          dimensionAvgs: teamDimAvgs,
+          weakestDimension: teamWeakest,
+          strongestDimension: teamStrongest,
+          avgVelocity: Math.round(repStats.reduce((a, r) => a + r.velocity, 0) / repStats.length),
+          avgSessionsPerWeek: Math.round(repStats.reduce((a, r) => a + r.sessionsPerWeek, 0) / repStats.length * 10) / 10
+        }
+
+        return handleCORS(NextResponse.json({
+          orgId,
+          range,
+          totalSessions: allSessions.length,
+          leaderboard,
+          dimensionBenchmarks,
+          distribution,
+          teamOverall,
+          criteria
+        }))
+      } catch (error) {
+        console.error('Benchmarks analytics error:', error)
+        return handleCORS(NextResponse.json(
+          { error: "Failed to load benchmark analytics." }, { status: 500 }
+        ))
+      }
+    }
+
     // GET /api/benchmark?persona=xxx — scoped to the authenticated user only
     if (route === '/benchmark' && method === 'GET') {
       try {
