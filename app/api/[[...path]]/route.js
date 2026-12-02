@@ -3496,6 +3496,329 @@ if (route === '/boardroom' && method === 'POST') {
     ))
   }
   }
+    // GET /api/analytics — Performance intelligence layer (Sprint 56)
+    //
+    // Manager-only. Returns time-series trends, skill gap analysis, per-rep
+    // improvement velocity, persona difficulty breakdown, and auto-generated
+    // coaching insights. This is the data-flywheel endpoint — the intelligence
+    // that only exists because RepReady ran the simulations.
+    //
+    // Query params:
+    //   ?range=30|60|90|all  — lookback window in days (default 90)
+    //   ?repEmail=x          — filter to a single rep (optional)
+    if (route === '/analytics' && method === 'GET') {
+      try {
+        const authedUser = await getAuthedUser()
+        if (!authedUser) {
+          return handleCORS(NextResponse.json({ error: "Unauthorized" }, { status: 401 }))
+        }
+        if (authedUser.role !== 'manager') {
+          return handleCORS(NextResponse.json({ error: "Forbidden — manager role required" }, { status: 403 }))
+        }
+        const orgId = authedUser.orgId
+        if (!orgId) return handleCORS(NextResponse.json(
+          { error: "Unable to determine organization from account email" }, { status: 400 }
+        ))
+
+        const url = new URL(request.url)
+        const range = parseInt(url.searchParams.get('range') || '90', 10)
+        const repEmail = url.searchParams.get('repEmail') || null
+
+        const db = await getDb()
+        const criteria = await getCriteriaForOrg(orgId)
+        const DIMENSION_KEYS = criteria.map(c => c.key)
+
+        // Build query with time range
+        const query = { orgId }
+        if (repEmail) query.userEmail = repEmail
+        if (range && range !== 0 && !isNaN(range)) {
+          const cutoff = new Date()
+          cutoff.setDate(cutoff.getDate() - range)
+          query.createdAt = { $gte: cutoff.toISOString() }
+        }
+
+        const sessions = await db.collection('sessions')
+          .find(query)
+          .sort({ createdAt: 1 })
+          .limit(50000)
+          .toArray()
+
+        if (!sessions.length) {
+          return handleCORS(NextResponse.json({
+            orgId,
+            range,
+            totalSessions: 0,
+            trends: { weekly: [] },
+            repProgressions: [],
+            dimensionGaps: [],
+            personaAnalysis: [],
+            insights: [],
+            criteria
+          }))
+        }
+
+        // --- 1. Weekly score trends (team-wide) ---
+        const weeklyMap = {}
+        for (const s of sessions) {
+          const d = new Date(s.createdAt)
+          // ISO week key: Monday of that week
+          const day = d.getDay()
+          const diff = d.getDate() - day + (day === 0 ? -6 : 1)
+          const monday = new Date(d)
+          monday.setDate(diff)
+          const weekKey = monday.toISOString().slice(0, 10)
+
+          if (!weeklyMap[weekKey]) {
+            weeklyMap[weekKey] = { week: weekKey, sessions: 0, scoreSum: 0, uniqueReps: new Set(), dimensionSums: {}, dimensionCounts: {} }
+            for (const k of DIMENSION_KEYS) { weeklyMap[weekKey].dimensionSums[k] = 0; weeklyMap[weekKey].dimensionCounts[k] = 0 }
+          }
+          weeklyMap[weekKey].sessions++
+          weeklyMap[weekKey].scoreSum += (s.finalScore || 0)
+          weeklyMap[weekKey].uniqueReps.add(s.userEmail)
+          if (s.dimensions && typeof s.dimensions === 'object') {
+            for (const k of DIMENSION_KEYS) {
+              if (typeof s.dimensions[k] === 'number') {
+                weeklyMap[weekKey].dimensionSums[k] += s.dimensions[k]
+                weeklyMap[weekKey].dimensionCounts[k]++
+              }
+            }
+          }
+        }
+        const weeklyTrends = Object.values(weeklyMap)
+          .sort((a, b) => a.week.localeCompare(b.week))
+          .map(w => ({
+            week: w.week,
+            sessions: w.sessions,
+            avgScore: Math.round(w.scoreSum / w.sessions),
+            activeReps: w.uniqueReps.size,
+            dimensions: Object.fromEntries(
+              DIMENSION_KEYS.map(k => [k, w.dimensionCounts[k] > 0 ? Math.round(w.dimensionSums[k] / w.dimensionCounts[k]) : null])
+            )
+          }))
+
+        // --- 2. Per-rep progression (improvement velocity) ---
+        const repMap = {}
+        for (const s of sessions) {
+          if (!repMap[s.userEmail]) repMap[s.userEmail] = []
+          repMap[s.userEmail].push(s)
+        }
+
+        const repProgressions = Object.entries(repMap).map(([email, repSessions]) => {
+          // Sort chronologically
+          repSessions.sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt))
+
+          const totalSessions = repSessions.length
+          const scores = repSessions.map(s => s.finalScore || 0)
+          const latestScore = scores[scores.length - 1]
+          const firstScore = scores[0]
+          const improvementRate = totalSessions >= 2 ? Math.round(latestScore - firstScore) : 0
+
+          // Rolling 5-session average for smoothed trend
+          const rollingAvg = scores.map((_, i) => {
+            const window = scores.slice(Math.max(0, i - 4), i + 1)
+            return Math.round(window.reduce((a, b) => a + b, 0) / window.length)
+          })
+
+          // Dimension averages for this rep
+          const dimSums = {}; const dimCounts = {}
+          for (const k of DIMENSION_KEYS) { dimSums[k] = 0; dimCounts[k] = 0 }
+          for (const s of repSessions) {
+            if (s.dimensions && typeof s.dimensions === 'object') {
+              for (const k of DIMENSION_KEYS) {
+                if (typeof s.dimensions[k] === 'number') {
+                  dimSums[k] += s.dimensions[k]
+                  dimCounts[k]++
+                }
+              }
+            }
+          }
+          const dimensionAvgs = Object.fromEntries(
+            DIMENSION_KEYS.map(k => [k, dimCounts[k] > 0 ? Math.round(dimSums[k] / dimCounts[k]) : null])
+          )
+
+          // Weakest and strongest dimensions for this rep
+          let weakest = null, strongest = null, minDim = Infinity, maxDim = -1
+          for (const k of DIMENSION_KEYS) {
+            if (dimensionAvgs[k] != null) {
+              if (dimensionAvgs[k] < minDim) { minDim = dimensionAvgs[k]; weakest = k }
+              if (dimensionAvgs[k] > maxDim) { maxDim = dimensionAvgs[k]; strongest = k }
+            }
+          }
+
+          // Best qualification status ever achieved
+          let bestQual = null, bestQualIdx = -1
+          for (const s of repSessions) {
+            if (s.qualificationStatus && QUALIFICATION_STAGES.includes(s.qualificationStatus)) {
+              const idx = QUALIFICATION_STAGES.indexOf(s.qualificationStatus)
+              if (idx > bestQualIdx) { bestQualIdx = idx; bestQual = s.qualificationStatus }
+            }
+          }
+
+          // Last practiced
+          const lastPracticed = repSessions[repSessions.length - 1].createdAt
+          const daysSinceLast = Math.round((Date.now() - new Date(lastPracticed).getTime()) / (1000 * 60 * 60 * 24))
+
+          return {
+            email,
+            totalSessions,
+            latestScore,
+            improvementRate,
+            rollingAvg,
+            dimensionAvgs,
+            weakestDimension: weakest,
+            strongestDimension: strongest,
+            bestQualificationStatus: bestQual,
+            lastPracticed,
+            daysSinceLast,
+            // Improvement velocity: score change per session (last 10 vs first 10)
+            velocity: totalSessions >= 10
+              ? Math.round(
+                  (scores.slice(-5).reduce((a, b) => a + b, 0) / Math.min(5, scores.length) -
+                   scores.slice(0, 5).reduce((a, b) => a + b, 0) / Math.min(5, scores.length))
+                )
+              : null
+          }
+        }).sort((a, b) => b.latestScore - a.latestScore)
+
+        // --- 3. Dimension gap analysis (team-wide) ---
+        const teamDimSums = {}; const teamDimCounts = {}
+        for (const k of DIMENSION_KEYS) { teamDimSums[k] = 0; teamDimCounts[k] = 0 }
+        for (const s of sessions) {
+          if (s.dimensions && typeof s.dimensions === 'object') {
+            for (const k of DIMENSION_KEYS) {
+              if (typeof s.dimensions[k] === 'number') {
+                teamDimSums[k] += s.dimensions[k]
+                teamDimCounts[k]++
+              }
+            }
+          }
+        }
+        const dimensionGaps = DIMENSION_KEYS
+          .map(k => ({
+            key: k,
+            name: criteria.find(c => c.key === k)?.name || k,
+            avgScore: teamDimCounts[k] > 0 ? Math.round(teamDimSums[k] / teamDimCounts[k]) : null,
+            sessionsScored: teamDimCounts[k],
+            // How many reps are below 60 on this dimension
+            repsBelow60: Object.values(repMap).filter(repSessions => {
+              const dimScores = repSessions
+                .filter(s => s.dimensions && typeof s.dimensions[k] === 'number')
+                .map(s => s.dimensions[k])
+              if (!dimScores.length) return false
+              return dimScores.reduce((a, b) => a + b, 0) / dimScores.length < 60
+            }).length
+          }))
+          .filter(d => d.avgScore != null)
+          .sort((a, b) => a.avgScore - b.avgScore)
+
+        // --- 4. Persona difficulty analysis ---
+        const personaMap = {}
+        for (const s of sessions) {
+          const p = s.persona || 'unknown'
+          if (!personaMap[p]) personaMap[p] = { sessions: 0, scoreSum: 0, qualCounts: {} }
+          personaMap[p].sessions++
+          personaMap[p].scoreSum += (s.finalScore || 0)
+          const qs = s.qualificationStatus || 'Unknown'
+          personaMap[p].qualCounts[qs] = (personaMap[p].qualCounts[qs] || 0) + 1
+        }
+        const personaAnalysis = Object.entries(personaMap).map(([persona, data]) => ({
+          persona,
+          sessions: data.sessions,
+          avgScore: Math.round(data.scoreSum / data.sessions),
+          qualificationBreakdown: data.qualCounts
+        })).sort((a, b) => a.avgScore - b.avgScore)
+
+        // --- 5. Auto-generated coaching insights ---
+        const insights = []
+
+        // Insight: team-wide weakest dimension
+        if (dimensionGaps.length > 0) {
+          const weakest = dimensionGaps[0]
+          insights.push({
+            type: 'skill_gap',
+            severity: weakest.avgScore < 50 ? 'high' : weakest.avgScore < 65 ? 'medium' : 'low',
+            title: `Team-wide gap: ${weakest.name}`,
+            detail: `Your team averages ${weakest.avgScore}/100 on ${weakest.name} — ${weakest.repsBelow60} rep${weakest.repsBelow60 !== 1 ? 's are' : ' is'} below 60. This is the biggest coaching opportunity.`
+          })
+        }
+
+        // Insight: reps who haven't practiced in 14+ days
+        const inactiveReps = repProgressions.filter(r => r.daysSinceLast >= 14)
+        if (inactiveReps.length > 0) {
+          insights.push({
+            type: 'engagement',
+            severity: inactiveReps.length > repProgressions.length / 2 ? 'high' : 'medium',
+            title: `${inactiveReps.length} rep${inactiveReps.length !== 1 ? 's' : ''} inactive 14+ days`,
+            detail: `${inactiveReps.map(r => r.email.split('@')[0]).join(', ')} ${inactiveReps.length !== 1 ? 'haven\'t' : 'hasn\'t'} practiced in over two weeks.`
+          })
+        }
+
+        // Insight: persona with lowest scores (hardest buyer)
+        if (personaAnalysis.length > 1) {
+          const hardest = personaAnalysis[0]
+          const easiest = personaAnalysis[personaAnalysis.length - 1]
+          if (easiest.avgScore - hardest.avgScore >= 10) {
+            insights.push({
+              type: 'persona_difficulty',
+              severity: 'low',
+              title: `${hardest.persona} is the toughest buyer`,
+              detail: `Your team averages ${hardest.avgScore} against ${hardest.persona} vs ${easiest.avgScore} against ${easiest.persona} — a ${easiest.avgScore - hardest.avgScore}-point gap. Consider targeted practice sessions.`
+            })
+          }
+        }
+
+        // Insight: improving vs declining reps
+        const improvingReps = repProgressions.filter(r => r.improvementRate > 10)
+        const decliningReps = repProgressions.filter(r => r.improvementRate < -10)
+        if (improvingReps.length > 0) {
+          insights.push({
+            type: 'momentum',
+            severity: 'low',
+            title: `${improvingReps.length} rep${improvingReps.length !== 1 ? 's' : ''} trending up`,
+            detail: `${improvingReps.map(r => `${r.email.split('@')[0]} (+${r.improvementRate})`).join(', ')} — scores improving from first to latest session.`
+          })
+        }
+        if (decliningReps.length > 0) {
+          insights.push({
+            type: 'risk',
+            severity: 'high',
+            title: `${decliningReps.length} rep${decliningReps.length !== 1 ? 's' : ''} trending down`,
+            detail: `${decliningReps.map(r => `${r.email.split('@')[0]} (${r.improvementRate})`).join(', ')} — scores declining. May need 1:1 coaching.`
+          })
+        }
+
+        // Insight: team is ready for harder buyers
+        const qualifiedOrElite = repProgressions.filter(r =>
+          r.bestQualificationStatus === 'Qualified' || r.bestQualificationStatus === 'Elite'
+        ).length
+        if (qualifiedOrElite > repProgressions.length * 0.6 && repProgressions.length >= 3) {
+          insights.push({
+            type: 'readiness',
+            severity: 'low',
+            title: 'Team ready for higher difficulty',
+            detail: `${qualifiedOrElite} of ${repProgressions.length} reps have reached Qualified or Elite. Consider increasing baseline hostility or introducing harder scenarios.`
+          })
+        }
+
+        return handleCORS(NextResponse.json({
+          orgId,
+          range,
+          totalSessions: sessions.length,
+          trends: { weekly: weeklyTrends },
+          repProgressions,
+          dimensionGaps,
+          personaAnalysis,
+          insights,
+          criteria
+        }))
+      } catch (error) {
+        console.error('Analytics error:', error)
+        return handleCORS(NextResponse.json(
+          { error: "Failed to load analytics." }, { status: 500 }
+        ))
+      }
+    }
+
     // GET /api/benchmark?persona=xxx — scoped to the authenticated user only
     if (route === '/benchmark' && method === 'GET') {
       try {
