@@ -4735,6 +4735,472 @@ if (route === '/boardroom' && method === 'POST') {
       }
     }
 
+    // GET /api/analytics/correlation — Practice-to-Revenue Correlation (Sprint 88)
+    //
+    // THE MOAT. This endpoint proves that practice moved revenue by comparing
+    // practiced deals (tagged with crmDealId) against ALL deals from CRM.
+    // Key metrics: win rate lift, time-to-close impact, score-to-outcome
+    // correlation, practice intensity impact, and exportable ROI summary.
+    //
+    // Query params:
+    //   ?range=30|60|90|180|all  — lookback window in days (default 90)
+    //   ?format=json|csv        — response format (default json, csv for export)
+    if (route === '/analytics/correlation' && method === 'GET') {
+      try {
+        const authedUser = await getAuthedUser()
+        if (!authedUser) {
+          return handleCORS(NextResponse.json({ error: "Unauthorized" }, { status: 401 }))
+        }
+        if (authedUser.role !== 'manager') {
+          return handleCORS(NextResponse.json({ error: "Forbidden — manager role required" }, { status: 403 }))
+        }
+        const orgId = authedUser.orgId
+        if (!orgId) return handleCORS(NextResponse.json(
+          { error: "Unable to determine organization from account email" }, { status: 400 }
+        ))
+
+        const workspaceId = authedUser.workspaceId
+        const url = new URL(request.url)
+        const range = parseInt(url.searchParams.get('range') || '90', 10)
+        const format = url.searchParams.get('format') || 'json'
+
+        const db = await getDb()
+        const criteria = await getCriteriaForOrg(orgId)
+        const DIMENSION_KEYS = criteria.map(c => c.key)
+
+        // Fetch workspace CRM settings
+        const wsDoc = workspaceId ? await db.collection('workspaceSettings').findOne({ _id: workspaceId }) : null
+        const adapter = getCrmAdapter(wsDoc?.crm?.provider)
+        const hasCrm = !!(adapter && wsDoc?.crm?.creds)
+
+        // Build session query
+        const sessionQuery = { orgId }
+        if (range && range !== 0 && !isNaN(range)) {
+          const cutoff = new Date()
+          cutoff.setDate(cutoff.getDate() - range)
+          sessionQuery.createdAt = { $gte: cutoff.toISOString() }
+        }
+
+        const allSessions = await db.collection('sessions')
+          .find(sessionQuery)
+          .sort({ createdAt: 1 })
+          .limit(50000)
+          .toArray()
+
+        if (!allSessions.length) {
+          return handleCORS(NextResponse.json({
+            orgId, range, hasCrm,
+            correlation: null,
+            message: 'No sessions found in this time range.'
+          }))
+        }
+
+        // Split sessions into deal-tagged vs untagged
+        const taggedSessions = allSessions.filter(s => s.crmDealId)
+        const untaggedSessions = allSessions.filter(s => !s.crmDealId)
+
+        // Group tagged sessions by deal
+        const dealMap = {}
+        for (const s of taggedSessions) {
+          if (!dealMap[s.crmDealId]) {
+            dealMap[s.crmDealId] = {
+              dealId: s.crmDealId,
+              dealName: s.crmDealName || s.crmDealId,
+              sessions: [],
+              reps: new Set(),
+              scores: []
+            }
+          }
+          dealMap[s.crmDealId].sessions.push(s)
+          dealMap[s.crmDealId].reps.add(s.userEmail)
+          if (s.finalScore) dealMap[s.crmDealId].scores.push(s.finalScore)
+        }
+
+        // Fetch ALL deals from CRM (not just practiced ones)
+        let allCrmDeals = [] // { dealId, stage, amount, closeDate, won, lost, open, createdAt }
+        let practicedDealOutcomes = {} // dealId -> outcome
+        if (hasCrm) {
+          try {
+            const sampleEmail = taggedSessions.length > 0 ? taggedSessions[0].userEmail : allSessions[0].userEmail
+            if (sampleEmail) {
+              const sess = await openCrmSession(adapter, fetch, wsDoc.crm.creds, workspaceId, sampleEmail)
+              if (sess.ok) {
+                const labels = await adapter.stageLabels(fetch, sess.ctx)
+
+                // Fetch all org deals from CRM (the adapter's listDeals with broad filter)
+                // Try to get all deals for the org
+                try {
+                  const allDealsResult = await adapter.listDeals(fetch, sess.ctx, {})
+                  if (allDealsResult.ok && allDealsResult.deals) {
+                    allCrmDeals = allDealsResult.deals.map(d => {
+                      const stageName = labels[d.stage] || d.stage || ''
+                      const isWon = /closed[\s-]*won|won/i.test(stageName)
+                      const isLost = /closed[\s-]*lost|lost/i.test(stageName)
+                      return {
+                        dealId: d.id,
+                        dealName: d.name || d.id,
+                        stage: stageName,
+                        amount: d.amount || 0,
+                        closeDate: d.closeDate || null,
+                        createdAt: d.createdAt || null,
+                        won: isWon,
+                        lost: isLost,
+                        open: !isWon && !isLost
+                      }
+                    })
+                  }
+                } catch (listErr) {
+                  console.warn('[analytics/correlation] listDeals failed:', listErr?.message)
+                }
+
+                // Fetch outcomes for practiced deals specifically
+                const dealIds = Object.keys(dealMap).slice(0, 50)
+                const outcomes = await Promise.allSettled(
+                  dealIds.map(async (dealId) => {
+                    try {
+                      const got = await adapter.getDeal(fetch, sess.ctx, dealId)
+                      if (got.ok && got.deal) {
+                        const stageName = labels[got.deal.stage] || got.deal.stage || ''
+                        const isWon = /closed[\s-]*won|won/i.test(stageName)
+                        const isLost = /closed[\s-]*lost|lost/i.test(stageName)
+                        return {
+                          dealId,
+                          stage: stageName,
+                          amount: got.deal.amount || 0,
+                          closeDate: got.deal.closeDate || null,
+                          createdAt: got.deal.createdAt || null,
+                          won: isWon,
+                          lost: isLost,
+                          open: !isWon && !isLost
+                        }
+                      }
+                    } catch { /* skip */ }
+                    return null
+                  })
+                )
+                for (const r of outcomes) {
+                  if (r.status === 'fulfilled' && r.value) {
+                    practicedDealOutcomes[r.value.dealId] = r.value
+                  }
+                }
+              }
+            }
+          } catch (crmErr) {
+            console.warn('[analytics/correlation] CRM lookup failed:', crmErr?.message)
+          }
+        }
+
+        // --- CORRELATION ANALYSIS ---
+
+        // 1. Win Rate Comparison: practiced vs all deals
+        const practicedDealsWithOutcome = Object.keys(dealMap)
+          .map(id => practicedDealOutcomes[id])
+          .filter(d => d && (d.won || d.lost))
+        const practicedWon = practicedDealsWithOutcome.filter(d => d.won)
+        const practicedLost = practicedDealsWithOutcome.filter(d => d.lost)
+        const practicedWinRate = practicedDealsWithOutcome.length > 0
+          ? Math.round((practicedWon.length / practicedDealsWithOutcome.length) * 100)
+          : null
+
+        const allDealsWithOutcome = allCrmDeals.filter(d => d.won || d.lost)
+        const allWon = allDealsWithOutcome.filter(d => d.won)
+        const allWinRate = allDealsWithOutcome.length > 0
+          ? Math.round((allWon.length / allDealsWithOutcome.length) * 100)
+          : null
+
+        // Unpracticed = all deals minus practiced deals
+        const practicedDealIds = new Set(Object.keys(dealMap))
+        const unpracticedDealsWithOutcome = allDealsWithOutcome.filter(d => !practicedDealIds.has(d.dealId))
+        const unpracticedWon = unpracticedDealsWithOutcome.filter(d => d.won)
+        const unpracticedWinRate = unpracticedDealsWithOutcome.length > 0
+          ? Math.round((unpracticedWon.length / unpracticedDealsWithOutcome.length) * 100)
+          : null
+
+        const winRateLift = (practicedWinRate !== null && unpracticedWinRate !== null)
+          ? practicedWinRate - unpracticedWinRate
+          : null
+
+        // 2. Time-to-Close Impact
+        // For deals with both createdAt and closeDate, compare avg days-to-close
+        function daysToClose(deal) {
+          if (!deal.createdAt || !deal.closeDate) return null
+          const created = new Date(deal.createdAt)
+          const closed = new Date(deal.closeDate)
+          const diff = (closed - created) / (1000 * 60 * 60 * 24)
+          return diff >= 0 ? Math.round(diff) : null
+        }
+
+        const practicedCloseDays = practicedWon.map(daysToClose).filter(d => d !== null)
+        const unpracticedCloseDays = unpracticedWon.map(daysToClose).filter(d => d !== null)
+        const avgPracticedClose = practicedCloseDays.length > 0
+          ? Math.round(practicedCloseDays.reduce((a, b) => a + b, 0) / practicedCloseDays.length)
+          : null
+        const avgUnpracticedClose = unpracticedCloseDays.length > 0
+          ? Math.round(unpracticedCloseDays.reduce((a, b) => a + b, 0) / unpracticedCloseDays.length)
+          : null
+        const closeTimeDiff = (avgPracticedClose !== null && avgUnpracticedClose !== null)
+          ? avgUnpracticedClose - avgPracticedClose // positive = practiced closes faster
+          : null
+
+        // 3. Deal Size Impact
+        const avgPracticedDealSize = practicedWon.length > 0
+          ? Math.round(practicedWon.reduce((s, d) => s + (d.amount || 0), 0) / practicedWon.length)
+          : null
+        const avgUnpracticedDealSize = unpracticedWon.length > 0
+          ? Math.round(unpracticedWon.reduce((s, d) => s + (d.amount || 0), 0) / unpracticedWon.length)
+          : null
+        const dealSizeLift = (avgPracticedDealSize !== null && avgUnpracticedDealSize !== null && avgUnpracticedDealSize > 0)
+          ? Math.round(((avgPracticedDealSize - avgUnpracticedDealSize) / avgUnpracticedDealSize) * 100)
+          : null
+
+        // 4. Score-to-Outcome Correlation
+        // Group practiced deals by score bracket and show win rate per bracket
+        const scoreBrackets = [
+          { label: '0–40', min: 0, max: 40, deals: [], wonCount: 0 },
+          { label: '40–60', min: 40, max: 60, deals: [], wonCount: 0 },
+          { label: '60–80', min: 60, max: 80, deals: [], wonCount: 0 },
+          { label: '80–100', min: 80, max: 101, deals: [], wonCount: 0 }
+        ]
+        for (const [dealId, deal] of Object.entries(dealMap)) {
+          const outcome = practicedDealOutcomes[dealId]
+          if (!outcome || (!outcome.won && !outcome.lost)) continue
+          const avgScore = deal.scores.length > 0
+            ? deal.scores.reduce((a, b) => a + b, 0) / deal.scores.length
+            : 0
+          for (const bracket of scoreBrackets) {
+            if (avgScore >= bracket.min && avgScore < bracket.max) {
+              bracket.deals.push({ dealId, avgScore, won: outcome.won })
+              if (outcome.won) bracket.wonCount++
+              break
+            }
+          }
+        }
+        const scoreCorrelation = scoreBrackets.map(b => ({
+          bracket: b.label,
+          totalDeals: b.deals.length,
+          wonDeals: b.wonCount,
+          winRate: b.deals.length > 0 ? Math.round((b.wonCount / b.deals.length) * 100) : null
+        }))
+
+        // 5. Practice Intensity Impact
+        // Group practiced deals by session count and show win rate
+        const intensityBuckets = [
+          { label: '1 session', min: 1, max: 1, deals: [], wonCount: 0 },
+          { label: '2–3 sessions', min: 2, max: 3, deals: [], wonCount: 0 },
+          { label: '4–6 sessions', min: 4, max: 6, deals: [], wonCount: 0 },
+          { label: '7+ sessions', min: 7, max: 999, deals: [], wonCount: 0 }
+        ]
+        for (const [dealId, deal] of Object.entries(dealMap)) {
+          const outcome = practicedDealOutcomes[dealId]
+          if (!outcome || (!outcome.won && !outcome.lost)) continue
+          const count = deal.sessions.length
+          for (const bucket of intensityBuckets) {
+            if (count >= bucket.min && count <= bucket.max) {
+              bucket.deals.push({ dealId, sessionCount: count, won: outcome.won })
+              if (outcome.won) bucket.wonCount++
+              break
+            }
+          }
+        }
+        const practiceIntensity = intensityBuckets.map(b => ({
+          bucket: b.label,
+          totalDeals: b.deals.length,
+          wonDeals: b.wonCount,
+          winRate: b.deals.length > 0 ? Math.round((b.wonCount / b.deals.length) * 100) : null
+        }))
+
+        // 6. Per-dimension impact — which skills correlate most with winning
+        const dimensionImpact = []
+        for (const dimKey of DIMENSION_KEYS) {
+          const wonScores = []
+          const lostScores = []
+          for (const [dealId, deal] of Object.entries(dealMap)) {
+            const outcome = practicedDealOutcomes[dealId]
+            if (!outcome || (!outcome.won && !outcome.lost)) continue
+            // Get average dimension score across all sessions for this deal
+            const dimScores = deal.sessions
+              .map(s => s.scores?.[dimKey])
+              .filter(v => typeof v === 'number')
+            if (dimScores.length === 0) continue
+            const avg = dimScores.reduce((a, b) => a + b, 0) / dimScores.length
+            if (outcome.won) wonScores.push(avg)
+            else lostScores.push(avg)
+          }
+          const avgWon = wonScores.length > 0
+            ? Math.round(wonScores.reduce((a, b) => a + b, 0) / wonScores.length)
+            : null
+          const avgLost = lostScores.length > 0
+            ? Math.round(lostScores.reduce((a, b) => a + b, 0) / lostScores.length)
+            : null
+          const dimLabel = criteria.find(c => c.key === dimKey)?.label || dimKey
+          dimensionImpact.push({
+            dimension: dimKey,
+            label: dimLabel,
+            avgScoreWonDeals: avgWon,
+            avgScoreLostDeals: avgLost,
+            scoreDiff: (avgWon !== null && avgLost !== null) ? avgWon - avgLost : null
+          })
+        }
+        // Sort by score diff descending (biggest impact first)
+        dimensionImpact.sort((a, b) => (b.scoreDiff || 0) - (a.scoreDiff || 0))
+
+        // 7. ROI Summary — the executive slide
+        const totalPracticedRevenue = practicedWon.reduce((s, d) => s + (d.amount || 0), 0)
+        const totalUnpracticedRevenue = unpracticedWon.reduce((s, d) => s + (d.amount || 0), 0)
+
+        const roiSummary = {
+          totalPracticedRevenue,
+          totalUnpracticedRevenue,
+          practicedWinRate,
+          unpracticedWinRate,
+          winRateLift,
+          avgPracticedClose,
+          avgUnpracticedClose,
+          closeTimeDiff,
+          avgPracticedDealSize,
+          avgUnpracticedDealSize,
+          dealSizeLift,
+          totalPracticedDeals: Object.keys(dealMap).length,
+          totalCrmDeals: allCrmDeals.length,
+          totalSessions: allSessions.length,
+          dealTaggedSessions: taggedSessions.length,
+          mostImpactfulDimension: dimensionImpact.length > 0 ? dimensionImpact[0] : null
+        }
+
+        // 8. Generate narrative insights
+        const correlationInsights = []
+
+        if (winRateLift !== null && winRateLift > 0) {
+          correlationInsights.push({
+            type: 'win_rate_lift',
+            severity: winRateLift >= 15 ? 'positive' : winRateLift >= 5 ? 'neutral' : 'neutral',
+            title: `${winRateLift}pp higher win rate on practiced deals`,
+            detail: `Deals where reps practiced beforehand won at ${practicedWinRate}% vs ${unpracticedWinRate}% for unpracticed deals — a ${winRateLift} percentage-point lift.`,
+            metric: winRateLift
+          })
+        } else if (winRateLift !== null && winRateLift <= 0) {
+          correlationInsights.push({
+            type: 'win_rate_lift',
+            severity: 'neutral',
+            title: 'Practiced deals not yet showing win rate lift',
+            detail: `Practiced deals: ${practicedWinRate}% win rate vs unpracticed: ${unpracticedWinRate}%. More data may be needed to show correlation.`,
+            metric: winRateLift
+          })
+        }
+
+        if (closeTimeDiff !== null && closeTimeDiff > 0) {
+          correlationInsights.push({
+            type: 'time_to_close',
+            severity: 'positive',
+            title: `Practiced deals close ${closeTimeDiff} days faster`,
+            detail: `Average time-to-close: ${avgPracticedClose} days (practiced) vs ${avgUnpracticedClose} days (unpracticed).`,
+            metric: closeTimeDiff
+          })
+        }
+
+        if (dealSizeLift !== null && dealSizeLift > 0) {
+          correlationInsights.push({
+            type: 'deal_size',
+            severity: 'positive',
+            title: `${dealSizeLift}% larger deal sizes when practiced`,
+            detail: `Average won deal size: $${(avgPracticedDealSize || 0).toLocaleString()} (practiced) vs $${(avgUnpracticedDealSize || 0).toLocaleString()} (unpracticed).`,
+            metric: dealSizeLift
+          })
+        }
+
+        if (dimensionImpact.length > 0 && dimensionImpact[0].scoreDiff !== null && dimensionImpact[0].scoreDiff > 0) {
+          const top = dimensionImpact[0]
+          correlationInsights.push({
+            type: 'dimension_impact',
+            severity: 'positive',
+            title: `${top.label} is the #1 skill that predicts deal wins`,
+            detail: `Won deals averaged ${top.avgScoreWonDeals} in ${top.label} vs ${top.avgScoreLostDeals} for lost deals — a ${top.scoreDiff}-point gap.`,
+            metric: top.scoreDiff
+          })
+        }
+
+        // Score bracket insight
+        const highScoreBracket = scoreCorrelation.find(b => b.bracket === '80–100')
+        const lowScoreBracket = scoreCorrelation.find(b => b.bracket === '0–40')
+        if (highScoreBracket && lowScoreBracket && highScoreBracket.winRate !== null && lowScoreBracket.winRate !== null) {
+          const diff = highScoreBracket.winRate - lowScoreBracket.winRate
+          if (diff > 0) {
+            correlationInsights.push({
+              type: 'score_outcome',
+              severity: 'positive',
+              title: `High scorers (80+) win ${diff}pp more than low scorers (<40)`,
+              detail: `Win rate by practice score: 80+ = ${highScoreBracket.winRate}%, <40 = ${lowScoreBracket.winRate}%. Practice scores predict deal outcomes.`,
+              metric: diff
+            })
+          }
+        }
+
+        const correlationData = {
+          orgId,
+          range,
+          hasCrm,
+          roiSummary,
+          winRateComparison: {
+            practiced: { deals: practicedDealsWithOutcome.length, won: practicedWon.length, winRate: practicedWinRate },
+            unpracticed: { deals: unpracticedDealsWithOutcome.length, won: unpracticedWon.length, winRate: unpracticedWinRate },
+            all: { deals: allDealsWithOutcome.length, won: allWon.length, winRate: allWinRate },
+            lift: winRateLift
+          },
+          timeToClose: {
+            practicedAvgDays: avgPracticedClose,
+            unpracticedAvgDays: avgUnpracticedClose,
+            difference: closeTimeDiff
+          },
+          dealSizeImpact: {
+            practicedAvg: avgPracticedDealSize,
+            unpracticedAvg: avgUnpracticedDealSize,
+            liftPercent: dealSizeLift
+          },
+          scoreCorrelation,
+          practiceIntensity,
+          dimensionImpact,
+          insights: correlationInsights
+        }
+
+        // CSV export
+        if (format === 'csv') {
+          const csvLines = [
+            'Metric,Practiced,Unpracticed,Lift',
+            `Win Rate,${practicedWinRate ?? ''}%,${unpracticedWinRate ?? ''}%,${winRateLift !== null ? winRateLift + 'pp' : ''}`,
+            `Avg Days to Close,${avgPracticedClose ?? ''},${avgUnpracticedClose ?? ''},${closeTimeDiff !== null ? closeTimeDiff + ' days faster' : ''}`,
+            `Avg Deal Size,$${avgPracticedDealSize ?? ''},$${avgUnpracticedDealSize ?? ''},${dealSizeLift !== null ? dealSizeLift + '%' : ''}`,
+            `Total Revenue,$${totalPracticedRevenue},$${totalUnpracticedRevenue},`,
+            `Total Deals,${Object.keys(dealMap).length},${unpracticedDealsWithOutcome.length + (allCrmDeals.filter(d => d.open && !practicedDealIds.has(d.dealId)).length)},`,
+            '',
+            'Score Bracket,Deals,Won,Win Rate',
+            ...scoreCorrelation.map(b => `${b.bracket},${b.totalDeals},${b.wonDeals},${b.winRate !== null ? b.winRate + '%' : ''}`),
+            '',
+            'Practice Intensity,Deals,Won,Win Rate',
+            ...practiceIntensity.map(b => `${b.bucket},${b.totalDeals},${b.wonDeals},${b.winRate !== null ? b.winRate + '%' : ''}`),
+            '',
+            'Dimension,Avg Score (Won),Avg Score (Lost),Gap',
+            ...dimensionImpact.map(d => `${d.label},${d.avgScoreWonDeals ?? ''},${d.avgScoreLostDeals ?? ''},${d.scoreDiff ?? ''}`)
+          ]
+          const csvContent = csvLines.join('\n')
+          return new Response(csvContent, {
+            status: 200,
+            headers: {
+              'Content-Type': 'text/csv',
+              'Content-Disposition': `attachment; filename="repready-roi-report-${range}d.csv"`,
+              'Access-Control-Allow-Origin': '*'
+            }
+          })
+        }
+
+        return handleCORS(NextResponse.json(correlationData))
+      } catch (error) {
+        console.error('Correlation analytics error:', error)
+        return handleCORS(NextResponse.json(
+          { error: "Failed to load correlation analytics." }, { status: 500 }
+        ))
+      }
+    }
+
     // GET /api/benchmark?persona=xxx — scoped to the authenticated user only
     if (route === '/benchmark' && method === 'GET') {
       try {
