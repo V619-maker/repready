@@ -4169,6 +4169,330 @@ if (route === '/boardroom' && method === 'POST') {
       }
     }
 
+    // GET /api/analytics/coaching — Manager coaching hub (Sprint 86)
+    //
+    // Manager-only. Per-rep coaching scorecards combining practice metrics,
+    // skill trends, deal readiness, and actionable coaching recommendations.
+    // This is the manager workflow layer — connects analytics + revenue data
+    // into "what to coach each rep on" with specific actions.
+    //
+    // Query params:
+    //   ?range=30|60|90|180|all  — lookback window in days (default 90)
+    //   ?repEmail=x              — filter to a single rep (optional)
+    if (route === '/analytics/coaching' && method === 'GET') {
+      try {
+        const authedUser = await getAuthedUser()
+        if (!authedUser) {
+          return handleCORS(NextResponse.json({ error: "Unauthorized" }, { status: 401 }))
+        }
+        if (authedUser.role !== 'manager') {
+          return handleCORS(NextResponse.json({ error: "Forbidden — manager role required" }, { status: 403 }))
+        }
+        const orgId = authedUser.orgId
+        if (!orgId) return handleCORS(NextResponse.json(
+          { error: "Unable to determine organization from account email" }, { status: 400 }
+        ))
+
+        const workspaceId = authedUser.workspaceId
+        const url = new URL(request.url)
+        const range = parseInt(url.searchParams.get('range') || '90', 10)
+        const repEmailFilter = url.searchParams.get('repEmail') || null
+
+        const db = await getDb()
+        const criteria = await getCriteriaForOrg(orgId)
+        const DIMENSION_KEYS = criteria.map(c => c.key)
+
+        // Build session query
+        const sessionQuery = { orgId }
+        if (repEmailFilter) sessionQuery.userEmail = repEmailFilter
+        if (range && range !== 0 && !isNaN(range)) {
+          const cutoff = new Date()
+          cutoff.setDate(cutoff.getDate() - range)
+          sessionQuery.createdAt = { $gte: cutoff.toISOString() }
+        }
+
+        const allSessions = await db.collection('sessions')
+          .find(sessionQuery)
+          .sort({ createdAt: 1 })
+          .limit(50000)
+          .toArray()
+
+        if (!allSessions.length) {
+          return handleCORS(NextResponse.json({
+            orgId, range, totalSessions: 0, repScorecards: [], teamSummary: null, criteria
+          }))
+        }
+
+        // --- Group sessions by rep ---
+        const repMap = {}
+        for (const s of allSessions) {
+          if (!repMap[s.userEmail]) repMap[s.userEmail] = []
+          repMap[s.userEmail].push(s)
+        }
+
+        // --- CRM deal data (if available) ---
+        const wsDoc = workspaceId ? await db.collection('workspaceSettings').findOne({ _id: workspaceId }) : null
+        const adapter = getCrmAdapter(wsDoc?.crm?.provider)
+        const hasCrm = !!(adapter && wsDoc?.crm?.creds)
+
+        // --- Build per-rep coaching scorecards ---
+        const repScorecards = []
+
+        for (const [email, repSessions] of Object.entries(repMap)) {
+          repSessions.sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt))
+
+          const totalSessions = repSessions.length
+          const scores = repSessions.map(s => s.finalScore || 0)
+          const latestScore = scores[scores.length - 1]
+          const avgScore = Math.round(scores.reduce((a, b) => a + b, 0) / scores.length)
+
+          // Improvement velocity: last 5 avg vs first 5 avg
+          const first5Avg = scores.length >= 5
+            ? Math.round(scores.slice(0, 5).reduce((a, b) => a + b, 0) / 5)
+            : Math.round(scores.slice(0, Math.ceil(scores.length / 2)).reduce((a, b) => a + b, 0) / Math.ceil(scores.length / 2))
+          const last5Avg = scores.length >= 5
+            ? Math.round(scores.slice(-5).reduce((a, b) => a + b, 0) / 5)
+            : Math.round(scores.slice(-Math.ceil(scores.length / 2)).reduce((a, b) => a + b, 0) / Math.ceil(scores.length / 2))
+          const improvementVelocity = last5Avg - first5Avg
+
+          // Practice frequency: sessions per week
+          const firstDate = new Date(repSessions[0].createdAt)
+          const lastDate = new Date(repSessions[repSessions.length - 1].createdAt)
+          const weekSpan = Math.max(1, (lastDate - firstDate) / (7 * 24 * 60 * 60 * 1000))
+          const sessionsPerWeek = totalSessions > 1 ? Math.round((totalSessions / weekSpan) * 10) / 10 : totalSessions
+
+          // Days since last practice
+          const daysSinceLastPractice = Math.round((Date.now() - lastDate) / (24 * 60 * 60 * 1000))
+
+          // Dimension analysis: avg per dimension + identify weakest/strongest
+          const dimSums = {}; const dimCounts = {}
+          for (const k of DIMENSION_KEYS) { dimSums[k] = 0; dimCounts[k] = 0 }
+
+          // Also track recent (last 5) dimension scores for trend
+          const recentSessions = repSessions.slice(-5)
+          const recentDimSums = {}; const recentDimCounts = {}
+          for (const k of DIMENSION_KEYS) { recentDimSums[k] = 0; recentDimCounts[k] = 0 }
+
+          for (const s of repSessions) {
+            if (s.dimensions && typeof s.dimensions === 'object') {
+              for (const k of DIMENSION_KEYS) {
+                if (typeof s.dimensions[k] === 'number') {
+                  dimSums[k] += s.dimensions[k]
+                  dimCounts[k]++
+                }
+              }
+            }
+          }
+          for (const s of recentSessions) {
+            if (s.dimensions && typeof s.dimensions === 'object') {
+              for (const k of DIMENSION_KEYS) {
+                if (typeof s.dimensions[k] === 'number') {
+                  recentDimSums[k] += s.dimensions[k]
+                  recentDimCounts[k]++
+                }
+              }
+            }
+          }
+
+          const dimensionScores = DIMENSION_KEYS.map(k => {
+            const criterionDef = criteria.find(c => c.key === k)
+            const allAvg = dimCounts[k] > 0 ? Math.round(dimSums[k] / dimCounts[k]) : null
+            const recentAvg = recentDimCounts[k] > 0 ? Math.round(recentDimSums[k] / recentDimCounts[k]) : null
+            const trend = (allAvg !== null && recentAvg !== null) ? recentAvg - allAvg : 0
+            return {
+              key: k,
+              name: criterionDef?.name || k,
+              avgScore: allAvg,
+              recentAvg,
+              trend // positive = improving, negative = declining
+            }
+          }).filter(d => d.avgScore !== null)
+
+          const weakest = dimensionScores.length > 0
+            ? [...dimensionScores].sort((a, b) => a.avgScore - b.avgScore).slice(0, 2)
+            : []
+          const strongest = dimensionScores.length > 0
+            ? [...dimensionScores].sort((a, b) => b.avgScore - a.avgScore).slice(0, 2)
+            : []
+          const declining = dimensionScores.filter(d => d.trend < -5)
+
+          // Deal readiness: how many deals tagged, how practiced
+          const dealTagged = repSessions.filter(s => s.crmDealId)
+          const uniqueDeals = [...new Set(dealTagged.map(s => s.crmDealId))]
+
+          // Grade distribution
+          const grades = { 'Elite': 0, 'Strong': 0, 'Qualified': 0, 'Not Qualified': 0 }
+          for (const s of repSessions) {
+            if (s.grade && grades[s.grade] !== undefined) grades[s.grade]++
+          }
+
+          // --- Generate coaching actions ---
+          const coachingActions = []
+
+          // Action: skill gap coaching
+          if (weakest.length > 0 && weakest[0].avgScore < 50) {
+            coachingActions.push({
+              priority: 'high',
+              type: 'skill_gap',
+              title: `Coach on ${weakest[0].name}`,
+              detail: `Averaging ${weakest[0].avgScore}/100 — well below team threshold. Focus 1:1 coaching here.`,
+              metric: weakest[0].avgScore
+            })
+          } else if (weakest.length > 0 && weakest[0].avgScore < 65) {
+            coachingActions.push({
+              priority: 'medium',
+              type: 'skill_gap',
+              title: `Develop ${weakest[0].name}`,
+              detail: `Averaging ${weakest[0].avgScore}/100 — room for improvement. Assign targeted practice scenarios.`,
+              metric: weakest[0].avgScore
+            })
+          }
+
+          // Action: declining skills
+          for (const d of declining) {
+            coachingActions.push({
+              priority: 'high',
+              type: 'regression',
+              title: `${d.name} declining`,
+              detail: `Recent average ${d.recentAvg} vs overall ${d.avgScore} (${d.trend > 0 ? '+' : ''}${d.trend}). May be getting complacent or facing new challenges.`,
+              metric: d.trend
+            })
+          }
+
+          // Action: practice frequency
+          if (daysSinceLastPractice > 14) {
+            coachingActions.push({
+              priority: 'high',
+              type: 'engagement',
+              title: 'Inactive — no recent practice',
+              detail: `Last practiced ${daysSinceLastPractice} days ago. Re-engage with a structured practice schedule.`,
+              metric: daysSinceLastPractice
+            })
+          } else if (sessionsPerWeek < 1 && totalSessions > 1) {
+            coachingActions.push({
+              priority: 'medium',
+              type: 'engagement',
+              title: 'Low practice frequency',
+              detail: `Averaging ${sessionsPerWeek} sessions/week. Reps who practice 2+ times/week show stronger deal outcomes.`,
+              metric: sessionsPerWeek
+            })
+          }
+
+          // Action: deals without practice
+          if (hasCrm && uniqueDeals.length === 0 && totalSessions > 0) {
+            coachingActions.push({
+              priority: 'medium',
+              type: 'deal_prep',
+              title: 'No deal-tagged practice',
+              detail: 'Practice sessions aren\'t linked to CRM deals. Encourage tagging sessions to active deals for better preparation.',
+              metric: 0
+            })
+          }
+
+          // Action: improvement stall
+          if (totalSessions >= 5 && Math.abs(improvementVelocity) < 3) {
+            coachingActions.push({
+              priority: 'medium',
+              type: 'plateau',
+              title: 'Score plateau',
+              detail: `Improvement velocity is flat (${improvementVelocity > 0 ? '+' : ''}${improvementVelocity} over last 5 vs first 5). Try varying persona difficulty or focus areas.`,
+              metric: improvementVelocity
+            })
+          }
+
+          // Action: ready for advancement
+          if (avgScore >= 75 && improvementVelocity >= 5) {
+            coachingActions.push({
+              priority: 'positive',
+              type: 'advancement',
+              title: 'Ready for higher difficulty',
+              detail: `Strong ${avgScore} avg with +${improvementVelocity} improvement. Consider harder personas or advanced scenarios.`,
+              metric: avgScore
+            })
+          }
+
+          // Sort coaching actions by priority
+          const priorityOrder = { high: 0, medium: 1, positive: 2 }
+          coachingActions.sort((a, b) => (priorityOrder[a.priority] ?? 3) - (priorityOrder[b.priority] ?? 3))
+
+          // Overall coaching status
+          let coachingStatus = 'on_track'
+          if (coachingActions.some(a => a.priority === 'high')) coachingStatus = 'needs_attention'
+          if (daysSinceLastPractice > 21) coachingStatus = 'at_risk'
+          if (avgScore >= 75 && improvementVelocity >= 5 && !coachingActions.some(a => a.priority === 'high')) coachingStatus = 'excelling'
+
+          repScorecards.push({
+            email,
+            name: email.split('@')[0],
+            totalSessions,
+            avgScore,
+            latestScore,
+            improvementVelocity,
+            sessionsPerWeek,
+            daysSinceLastPractice,
+            dimensionScores,
+            weakest,
+            strongest,
+            declining,
+            grades,
+            dealsPracticed: uniqueDeals.length,
+            coachingStatus,
+            coachingActions
+          })
+        }
+
+        // Sort: needs_attention first, then at_risk, then on_track, then excelling
+        const statusOrder = { at_risk: 0, needs_attention: 1, on_track: 2, excelling: 3 }
+        repScorecards.sort((a, b) => (statusOrder[a.coachingStatus] ?? 2) - (statusOrder[b.coachingStatus] ?? 2))
+
+        // --- Team summary ---
+        const teamAvgScore = Math.round(repScorecards.reduce((sum, r) => sum + r.avgScore, 0) / repScorecards.length)
+        const teamTotalSessions = allSessions.length
+        const repsNeedingAttention = repScorecards.filter(r => r.coachingStatus === 'needs_attention' || r.coachingStatus === 'at_risk').length
+        const repsExcelling = repScorecards.filter(r => r.coachingStatus === 'excelling').length
+        const teamWeakestDim = (() => {
+          const dimTotals = {}; const dimN = {}
+          for (const r of repScorecards) {
+            for (const d of r.dimensionScores) {
+              if (!dimTotals[d.key]) { dimTotals[d.key] = 0; dimN[d.key] = 0 }
+              dimTotals[d.key] += d.avgScore
+              dimN[d.key]++
+            }
+          }
+          let weakest = null; let weakestAvg = Infinity
+          for (const k of Object.keys(dimTotals)) {
+            const avg = Math.round(dimTotals[k] / dimN[k])
+            if (avg < weakestAvg) { weakestAvg = avg; weakest = { key: k, name: criteria.find(c => c.key === k)?.name || k, avgScore: avg } }
+          }
+          return weakest
+        })()
+
+        const teamSummary = {
+          totalReps: repScorecards.length,
+          teamAvgScore,
+          teamTotalSessions,
+          repsNeedingAttention,
+          repsExcelling,
+          teamWeakestDimension: teamWeakestDim
+        }
+
+        return handleCORS(NextResponse.json({
+          orgId,
+          range,
+          hasCrm,
+          totalSessions: allSessions.length,
+          repScorecards,
+          teamSummary,
+          criteria
+        }))
+      } catch (error) {
+        console.error('Coaching analytics error:', error)
+        return handleCORS(NextResponse.json(
+          { error: "Failed to load coaching analytics." }, { status: 500 }
+        ))
+      }
+    }
+
     // GET /api/benchmark?persona=xxx — scoped to the authenticated user only
     if (route === '/benchmark' && method === 'GET') {
       try {
