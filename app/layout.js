@@ -2,6 +2,12 @@ import { ClerkProvider } from '@clerk/nextjs';
 import './globals.css';
 import Link from 'next/link';
 
+// Next.js 15: ClerkProvider requires NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY at
+// render time, which isn't available during static build.  Force every page
+// under this layout to render dynamically (matches RepReady's reality —
+// every page either needs auth or sits inside ClerkProvider).
+export const dynamic = 'force-dynamic'
+
 export const metadata = {
   metadataBase: new URL('https://repready.site'),
   title: 'RepReady — AI Sales Negotiation Simulator for Teams',

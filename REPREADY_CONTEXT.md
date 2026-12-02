@@ -1,6 +1,6 @@
 # REPREADY_CONTEXT.md
 # Single source of truth for RepReady — updated after every sprint task
-# Last updated: December 2, 2026 (Sprint 81 — Performance intelligence layer).
+# Last updated: December 2, 2026 (Sprint 82 — Next.js 15 migration).
 # PR2 shadow-writes server-owned scoreResults only after the full two-call boardroom pipeline succeeds.
 # PR3 makes a valid supplied scoreResultId authoritative for practice session scoring fields while
 # preserving the legacy verification path when no ID is supplied; invalid supplied IDs never downgrade.
@@ -20,7 +20,7 @@
 
 **Target users:** B2B sales reps (individual) + VP Sales / Sales Managers (team view)
 
-**Stack:** Next.js 14 (App Router) · Clerk auth · MongoDB Atlas M0 (Mumbai) · ElevenLabs voice agents · Gemini 2.5 Flash (scoring) · Paddle (payments) · Vercel (Hobby plan, 300s function timeout — see Known Issue 0h for how this was confirmed; this repo has never actually run under a 10s ceiling despite what earlier sprints assumed)
+**Stack:** Next.js 15 (App Router) · React 19 · Clerk auth · MongoDB Atlas M0 (Mumbai) · ElevenLabs voice agents · Gemini 2.5 Flash (scoring) · Paddle (payments) · Vercel (Hobby plan, 300s function timeout — see Known Issue 0h for how this was confirmed; this repo has never actually run under a 10s ceiling despite what earlier sprints assumed)
 
 ---
 

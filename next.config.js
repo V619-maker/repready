@@ -1,9 +1,7 @@
 const nextConfig = {
   output: 'standalone',
-  experimental: {
-    // Remove if not using Server Components
-    serverComponentsExternalPackages: ['mongodb'],
-  },
+  // Moved from experimental.serverComponentsExternalPackages in Next.js 15
+  serverExternalPackages: ['mongodb'],
   webpack(config, { dev }) {
     if (dev) {
       // Reduce CPU/memory from file watching
