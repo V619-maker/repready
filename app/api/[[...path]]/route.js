@@ -13,6 +13,7 @@ import { validateScenarioInput, buildScenarioBrief, NO_SCENARIO, SCENARIO_LIMITS
 import { validateAssignmentInput, evaluateAssignment, assignmentsForRep, ASSIGNMENT_LIMITS, ASSIGNMENT_PERSONAS } from '@/lib/assignments.mjs'
 import { parseGongCreds, maskGong, isValidGongCallId, verifyGong, findGongUserId, forgetGongUsers, listGongCalls, getGongCall, isRepsCall, getGongTranscript, buildLabeledLines, GONG_MAX_TRANSCRIPT_CHARS } from '@/lib/gong.mjs'
 import { getCrmAdapter, CRM_PROVIDERS, buildDealContext, NO_DEAL_CONTEXT, openCrmSession, forgetCrmSession } from '@/lib/crm.mjs'
+import { getCalendarConfig, buildAuthUrl, exchangeCode, getValidToken, fetchUpcomingEvents, matchEventsToDeal, buildPrepLink, signState, verifyState } from '@/lib/google-calendar.mjs'
 import { MAX_RUNS as CONSISTENCY_MAX_RUNS, SAMPLE_TRANSCRIPTS, summarizeRuns } from '@/lib/scoreConsistency.mjs'
 import { splitTranscriptIntoTurns, validateEvidence } from '@/lib/evidenceValidation.mjs'
 import { applyMarginTestedRule, MARGIN_TESTED_PROMPT } from '@/lib/marginDefense.mjs'
@@ -2725,6 +2726,192 @@ Evaluate the sales rep's performance and return JSON with:
       } catch (error) {
         console.error('CRM error:', error?.message)
         return handleCORS(NextResponse.json({ enabled: false, deals: [], error: "CRM request failed." }, { status: 500 }))
+      }
+    }
+
+    // ---------------------------------------------------------------------
+    // Google Calendar integration (Sprint 94). Manager connects via OAuth;
+    // reps see upcoming meetings with prep links that pre-load deal context.
+    //   Manager: POST /api/admin/calendar/connect, POST /api/admin/calendar/disconnect
+    //   Any signed-in member: GET /api/calendar/upcoming, GET /api/calendar/auth-url
+    // Calendar tokens are stored in workspaceSettings.calendar.
+    // ---------------------------------------------------------------------
+    if (route === '/calendar/auth-url') {
+      try {
+        const authedUser = await getAuthedUser()
+        if (!authedUser) return handleCORS(NextResponse.json({ error: 'Unauthorized' }, { status: 401 }))
+        const config = getCalendarConfig()
+        if (!config.configured) {
+          return handleCORS(NextResponse.json({ error: 'Google Calendar not configured. Admin must set GOOGLE_CALENDAR_CLIENT_ID, GOOGLE_CALENDAR_CLIENT_SECRET, and GOOGLE_CALENDAR_REDIRECT_URI.' }, { status: 501 }))
+        }
+        const secret = process.env.GOOGLE_CALENDAR_CLIENT_SECRET
+        const state = signState(secret, { workspaceId: authedUser.workspaceId, email: authedUser.email, ts: Date.now() })
+        const url = buildAuthUrl(config.clientId, config.redirectUri, state)
+        return handleCORS(NextResponse.json({ url }))
+      } catch (err) {
+        console.error('[calendar] auth-url error:', err?.message)
+        return handleCORS(NextResponse.json({ error: 'Failed to generate auth URL' }, { status: 500 }))
+      }
+    }
+
+    if (route === '/admin/calendar/connect' && method === 'POST') {
+      try {
+        const authedUser = await getAuthedUser()
+        if (!authedUser) return handleCORS(NextResponse.json({ error: 'Unauthorized' }, { status: 401 }))
+        if (!canManageProductDocs(authedUser)) return handleCORS(NextResponse.json({ error: 'Forbidden' }, { status: 403 }))
+        const config = getCalendarConfig()
+        if (!config.configured) return handleCORS(NextResponse.json({ error: 'Google Calendar not configured.' }, { status: 501 }))
+
+        const body = await request.json()
+        const { code, state: stateParam } = body
+        if (!code) return handleCORS(NextResponse.json({ error: 'Authorization code required.' }, { status: 400 }))
+
+        // Verify state if provided (CSRF protection)
+        if (stateParam) {
+          const secret = process.env.GOOGLE_CALENDAR_CLIENT_SECRET
+          const payload = verifyState(secret, stateParam)
+          if (!payload || payload.workspaceId !== authedUser.workspaceId) {
+            return handleCORS(NextResponse.json({ error: 'Invalid state parameter.' }, { status: 400 }))
+          }
+          // State tokens older than 10 minutes are suspicious
+          if (Date.now() - payload.ts > 10 * 60 * 1000) {
+            return handleCORS(NextResponse.json({ error: 'State token expired. Please retry.' }, { status: 400 }))
+          }
+        }
+
+        const result = await exchangeCode(fetch, config.clientId, config.clientSecret, config.redirectUri, code)
+        if (!result.ok) return handleCORS(NextResponse.json({ error: result.error }, { status: 502 }))
+
+        const db = await getDb()
+        await db.collection('workspaceSettings').updateOne(
+          { _id: authedUser.workspaceId },
+          { $set: {
+            'calendar.provider': 'google',
+            'calendar.tokens': result.tokens,
+            'calendar.connectedBy': authedUser.email,
+            'calendar.connectedAt': new Date().toISOString(),
+          }},
+          { upsert: true }
+        )
+        await insertAuditLog(db, 'calendar.connected', {
+          email: authedUser.email, orgId: authedUser.orgId, ip: getCallerIp(request)
+        }, { provider: 'google' })
+        return handleCORS(NextResponse.json({ connected: true }))
+      } catch (err) {
+        console.error('[calendar] connect error:', err?.message)
+        return handleCORS(NextResponse.json({ error: 'Calendar connection failed.' }, { status: 500 }))
+      }
+    }
+
+    if (route === '/admin/calendar/disconnect' && method === 'POST') {
+      try {
+        const authedUser = await getAuthedUser()
+        if (!authedUser) return handleCORS(NextResponse.json({ error: 'Unauthorized' }, { status: 401 }))
+        if (!canManageProductDocs(authedUser)) return handleCORS(NextResponse.json({ error: 'Forbidden' }, { status: 403 }))
+        const db = await getDb()
+        await db.collection('workspaceSettings').updateOne(
+          { _id: authedUser.workspaceId },
+          { $unset: { calendar: '' } }
+        )
+        await insertAuditLog(db, 'calendar.disconnected', {
+          email: authedUser.email, orgId: authedUser.orgId, ip: getCallerIp(request)
+        }, { provider: 'google' })
+        return handleCORS(NextResponse.json({ disconnected: true }))
+      } catch (err) {
+        console.error('[calendar] disconnect error:', err?.message)
+        return handleCORS(NextResponse.json({ error: 'Calendar disconnect failed.' }, { status: 500 }))
+      }
+    }
+
+    if (route === '/calendar/upcoming') {
+      try {
+        const authedUser = await getAuthedUser()
+        if (!authedUser) return handleCORS(NextResponse.json({ error: 'Unauthorized' }, { status: 401 }))
+        const config = getCalendarConfig()
+        if (!config.configured) {
+          return handleCORS(NextResponse.json({ connected: false, events: [] }))
+        }
+        const db = await getDb()
+        const wsDoc = await db.collection('workspaceSettings').findOne({ _id: authedUser.workspaceId })
+        if (!wsDoc?.calendar?.tokens) {
+          return handleCORS(NextResponse.json({ connected: false, events: [] }))
+        }
+
+        // Get a valid access token (refresh if needed)
+        const tokenResult = await getValidToken(fetch, config, wsDoc.calendar.tokens)
+        if (!tokenResult.ok) {
+          return handleCORS(NextResponse.json({ connected: false, error: tokenResult.error, events: [] }))
+        }
+        // Persist refreshed tokens
+        if (tokenResult.refreshed && tokenResult.newTokens) {
+          await db.collection('workspaceSettings').updateOne(
+            { _id: authedUser.workspaceId },
+            { $set: { 'calendar.tokens': tokenResult.newTokens } }
+          )
+        }
+
+        const days = Math.min(parseInt(new URL(request.url).searchParams.get('days') || '7'), 14)
+        const eventsResult = await fetchUpcomingEvents(fetch, tokenResult.accessToken, { days })
+        if (!eventsResult.ok) {
+          return handleCORS(NextResponse.json({ connected: true, error: eventsResult.error, events: [] }))
+        }
+
+        // Cross-reference with CRM deals if available
+        let enrichedEvents = eventsResult.events
+        if (wsDoc?.crm?.provider && wsDoc?.crm?.creds) {
+          try {
+            const adapter = getCrmAdapter(wsDoc.crm.provider)
+            if (adapter) {
+              const ctx = await openCrmSession(authedUser.workspaceId, wsDoc.crm.provider, wsDoc.crm.creds)
+              if (ctx) {
+                const ownerId = await adapter.findOwner(fetch, ctx, authedUser.email)
+                if (ownerId) {
+                  const dealsResult = await adapter.listDeals(fetch, ctx, ownerId)
+                  if (dealsResult.ok) {
+                    enrichedEvents = matchEventsToDeal(enrichedEvents, dealsResult.deals)
+                  }
+                }
+              }
+            }
+          } catch (crmErr) {
+            console.warn('[calendar] CRM deal matching skipped:', crmErr?.message)
+          }
+        }
+
+        // Add prep links
+        const baseUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://repready.site'
+        enrichedEvents = enrichedEvents.map(e => ({
+          ...e,
+          prepLink: buildPrepLink(baseUrl, e, e.matchedDeal?.id || null),
+        }))
+
+        return handleCORS(NextResponse.json({ connected: true, events: enrichedEvents }))
+      } catch (err) {
+        console.error('[calendar] upcoming error:', err?.message)
+        return handleCORS(NextResponse.json({ connected: false, events: [], error: 'Failed to fetch calendar.' }, { status: 500 }))
+      }
+    }
+
+    if (route === '/admin/calendar/status') {
+      try {
+        const authedUser = await getAuthedUser()
+        if (!authedUser) return handleCORS(NextResponse.json({ error: 'Unauthorized' }, { status: 401 }))
+        const config = getCalendarConfig()
+        if (!config.configured) {
+          return handleCORS(NextResponse.json({ configured: false, connected: false }))
+        }
+        const db = await getDb()
+        const wsDoc = await db.collection('workspaceSettings').findOne({ _id: authedUser.workspaceId })
+        const connected = !!(wsDoc?.calendar?.tokens?.accessToken)
+        return handleCORS(NextResponse.json({
+          configured: true,
+          connected,
+          connectedBy: connected ? wsDoc.calendar.connectedBy : null,
+          connectedAt: connected ? wsDoc.calendar.connectedAt : null,
+        }))
+      } catch (err) {
+        console.error('[calendar] status error:', err?.message)
+        return handleCORS(NextResponse.json({ error: 'Failed to check status.' }, { status: 500 }))
       }
     }
 
