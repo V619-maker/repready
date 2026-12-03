@@ -11,7 +11,7 @@
         "test": "node lib/evidenceValidation.test.mjs && node lib/canonicalEvaluation.test.mjs && node lib/tenancy.test.mjs && node lib/productDocs.test.mjs && node lib/scoreConsistency.test.mjs && node lib/webhooks.test.mjs && node lib/hubspot.test.mjs && node lib/crm.test.mjs && node lib/gong.test.mjs && node lib/assignments.test.mjs && node lib/scenarios.test.mjs && node lib/creditLock.test.mjs && node lib/marginDefense.test.mjs"
     },
     "dependencies": {
-        "@ai-sdk/google": "^0.0.52",
+        "@ai-sdk/google": "^2.0.85",
         "@clerk/nextjs": "^6.39.10",
         "@elevenlabs/react": "1.15.1",
         "@hookform/resolvers": "^5.1.1",
@@ -44,7 +44,7 @@
         "@radix-ui/react-tooltip": "^1.2.7",
         "@tanstack/react-table": "^8.21.3",
         "@vercel/analytics": "^1.4.1",
-        "ai": "^3.4.0",
+        "ai": "^5.0.222",
         "axios": "^1.10.0",
         "class-variance-authority": "^0.7.1",
         "clsx": "^2.1.1",
@@ -68,7 +68,7 @@
         "sonner": "^2.0.5",
         "tailwind-merge": "^3.3.1",
         "tailwindcss-animate": "^1.0.7",
-        "uuid": "^9.0.1",
+        "uuid": "^14.0.3",
         "vaul": "^1.1.2",
         "zod": "^3.25.67"
     },
