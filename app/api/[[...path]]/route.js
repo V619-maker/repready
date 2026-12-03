@@ -8,7 +8,7 @@ import dns from 'node:dns/promises'
 import { clerkClient } from '@clerk/nextjs/server'
 import { getAuthedEmail, getAuthedUser } from '@/lib/auth'
 import { PRODUCT_DOC_LIMITS, canManageProductDocs, validateProductDocInput, checkProductDocQuota, buildProductContext, NO_PRODUCT_CONTEXT } from '@/lib/productDocs.mjs'
-import { validateIntegrationUrl, maskUrl, generateWebhookSecret, signBody, buildSessionPayload, buildTestPayload, formatSlack, formatTeams, isPrivateOrLocalAddress, toCsv } from '@/lib/webhooks.mjs'
+import { validateIntegrationUrl, maskUrl, generateWebhookSecret, signBody, buildSessionPayload, buildAssignmentCreatedPayload, buildAssignmentCompletedPayload, buildScoreBelowThresholdPayload, buildTestPayload, formatSlack, formatTeams, isPrivateOrLocalAddress, toCsv, EVENT_TYPES } from '@/lib/webhooks.mjs'
 import { validateScenarioInput, buildScenarioBrief, NO_SCENARIO, SCENARIO_LIMITS } from '@/lib/scenarios.mjs'
 import { validateAssignmentInput, evaluateAssignment, assignmentsForRep, ASSIGNMENT_LIMITS, ASSIGNMENT_PERSONAS } from '@/lib/assignments.mjs'
 import { parseGongCreds, maskGong, isValidGongCallId, verifyGong, findGongUserId, forgetGongUsers, listGongCalls, getGongCall, isRepsCall, getGongTranscript, buildLabeledLines, GONG_MAX_TRANSCRIPT_CHARS } from '@/lib/gong.mjs'
@@ -235,24 +235,111 @@ async function sendIntegration(kind, url, secret, payload) {
   }
 }
 
-async function notifyIntegrations(workspaceId, session) {
+// ---------------------------------------------------------------------------
+// emitWebhookEvent — generalized event emitter with delivery logging.
+// Replaces the original notifyIntegrations(). Logs each delivery attempt to
+// the webhookEvents collection (capped at 100 per workspace) for the event log
+// dashboard and retry support.
+// ---------------------------------------------------------------------------
+const WEBHOOK_EVENT_LOG_CAP = 100
+
+async function emitWebhookEvent(workspaceId, payload) {
   try {
     if (!workspaceId) return
     const db = await getDb()
     const cfg = (await db.collection('workspaceSettings').findOne({ _id: workspaceId }))?.integrations
     if (!cfg) return
-    const payload = buildSessionPayload(session)
     const jobs = []
     if (cfg.slackUrl) jobs.push(['slack', sendIntegration('slack', cfg.slackUrl, null, payload)])
     if (cfg.teamsUrl) jobs.push(['teams', sendIntegration('teams', cfg.teamsUrl, null, payload)])
     if (cfg.webhookUrl) jobs.push(['webhook', sendIntegration('webhook', cfg.webhookUrl, cfg.webhookSecret, payload)])
+    if (!jobs.length) return
+
     const results = await Promise.allSettled(jobs.map(([, p]) => p))
-    results.forEach((r, k) => {
+
+    // Build per-channel delivery results for the log entry.
+    const deliveries = results.map((r, k) => {
       const ok = r.status === 'fulfilled' && r.value.ok
       if (!ok) console.warn(`[integrations] ${jobs[k][0]} notification failed for workspace=${workspaceId}: ${r.status === 'fulfilled' ? (r.value.error || r.value.status) : 'error'}`)
+      return {
+        channel: jobs[k][0],
+        ok,
+        status: r.status === 'fulfilled' ? (r.value.status || null) : null,
+        error: r.status === 'fulfilled' ? (r.value.error || null) : 'promise_rejected',
+      }
     })
+
+    const anyFailed = deliveries.some((d) => !d.ok)
+
+    // Log the event delivery (best-effort — never delays the caller).
+    const eventLog = {
+      id: uuidv4(),
+      workspaceId,
+      event: payload.event,
+      payload,
+      deliveries,
+      status: anyFailed ? (deliveries.some((d) => d.ok) ? 'partial' : 'failed') : 'delivered',
+      retryCount: 0,
+      createdAt: new Date().toISOString(),
+      lastAttemptAt: new Date().toISOString(),
+    }
+    const eventsCol = db.collection('webhookEvents')
+    await eventsCol.insertOne(eventLog)
+
+    // Cap: keep only the latest N events per workspace.
+    const count = await eventsCol.countDocuments({ workspaceId })
+    if (count > WEBHOOK_EVENT_LOG_CAP) {
+      const cutoff = await eventsCol.find({ workspaceId }).sort({ createdAt: 1 }).limit(1).toArray()
+      if (cutoff.length) {
+        await eventsCol.deleteMany({ workspaceId, createdAt: { $lte: cutoff[0].createdAt }, id: { $ne: eventLog.id } })
+      }
+    }
   } catch (e) {
-    console.warn('[integrations] notify skipped:', e?.message)
+    console.warn('[integrations] emit skipped:', e?.message)
+  }
+}
+
+// Backward-compatible wrapper — existing call sites pass (workspaceId, session).
+async function notifyIntegrations(workspaceId, session) {
+  const payload = buildSessionPayload(session)
+  await emitWebhookEvent(workspaceId, payload)
+}
+
+// After a session is saved, check whether additional events should fire:
+// 1. score.below_threshold — if the org has a minimum score set and this session is below it
+// 2. assignment.completed — if the rep had an open assignment for this persona
+async function emitSessionDerivedEvents(workspaceId, session, orgId) {
+  try {
+    const db = await getDb()
+
+    // --- score.below_threshold ---
+    const orgSettings = await db.collection('orgSettings').findOne({ _id: orgId })
+    const threshold = orgSettings?.webhookScoreThreshold
+      || orgSettings?.practiceRequirements?.minScore
+      || 0
+    if (threshold > 0 && typeof session.finalScore === 'number' && session.finalScore < threshold) {
+      await emitWebhookEvent(workspaceId, buildScoreBelowThresholdPayload(session, threshold))
+    }
+
+    // --- assignment.completed ---
+    // Find open assignments for this rep + persona that the session satisfies.
+    if (session.userEmail && session.persona) {
+      const assignments = await db.collection('assignments').find({
+        orgId,
+        persona: session.persona,
+        assignees: session.userEmail,
+      }).toArray()
+
+      for (const assignment of assignments) {
+        // Check if min-score requirement is met (or no min-score set).
+        const meetsScore = !assignment.minScore || (session.finalScore >= assignment.minScore)
+        if (meetsScore) {
+          await emitWebhookEvent(workspaceId, buildAssignmentCompletedPayload(assignment, session))
+        }
+      }
+    }
+  } catch (e) {
+    console.warn('[integrations] session-derived events skipped:', e?.message)
   }
 }
 
@@ -1444,7 +1531,11 @@ Evaluate the sales rep's performance and return JSON with:
             })
             // Post-commit notification only for a newly created session (not an
             // idempotent retry). Cannot throw; adds at most ~3s.
-            if (canonicalCreatedNew) await notifyIntegrations(authedUser.workspaceId, canonicalSession)
+            if (canonicalCreatedNew) {
+              await notifyIntegrations(authedUser.workspaceId, canonicalSession)
+              // Check for score.below_threshold and assignment.completed events.
+              emitSessionDerivedEvents(authedUser.workspaceId, canonicalSession, orgId).catch(() => {})
+            }
             return handleCORS(NextResponse.json(canonicalSession))
           } catch (canonicalSaveError) {
             if (canonicalSaveError.code === 'INVALID_SCORE_RESULT') {
@@ -1518,6 +1609,8 @@ Evaluate the sales rep's performance and return JSON with:
         const db = await getDb()
         await db.collection('sessions').insertOne(session)
         await notifyIntegrations(authedUser.workspaceId, session)
+        // Check for score.below_threshold and assignment.completed events.
+        emitSessionDerivedEvents(authedUser.workspaceId, session, orgId).catch(() => {})
         return handleCORS(NextResponse.json(session))
       } catch (error) {
         console.error('Save session error:', error)
@@ -2365,12 +2458,14 @@ Evaluate the sales rep's performance and return JSON with:
     }
 
     // ---------------------------------------------------------------------
-    // Integrations settings - /api/admin/integrations (GET, POST) and
-    // /api/admin/integrations/test (POST). Manager (or personal-workspace owner)
-    // only, scoped by workspaceId. Addresses are secrets: stored server-side, and
-    // only ever returned masked. A webhook gets a signing secret (shown once).
+    // Integrations settings - /api/admin/integrations (GET, POST),
+    // /api/admin/integrations/test (POST), /api/admin/integrations/events (GET),
+    // /api/admin/integrations/events/retry (POST).
+    // Manager (or personal-workspace owner) only, scoped by workspaceId.
+    // Addresses are secrets: stored server-side, only ever returned masked.
+    // A webhook gets a signing secret (shown once).
     // ---------------------------------------------------------------------
-    if (route.startsWith('/admin/integrations') && (route === '/admin/integrations' || route === '/admin/integrations/test')) {
+    if (route.startsWith('/admin/integrations') && (route === '/admin/integrations' || route === '/admin/integrations/test' || route === '/admin/integrations/events' || route === '/admin/integrations/events/retry')) {
       try {
         const authedUser = await getAuthedUser()
         if (!authedUser) {
@@ -2457,6 +2552,62 @@ Evaluate the sales rep's performance and return JSON with:
             ok: result.ok === true,
             detail: result.ok ? 'Sent. Check the channel or your receiving system.' : `Failed (${result.error || result.status}).`
           }))
+        }
+
+        // ---- Webhook event log — GET /api/admin/integrations/events ----
+        // Returns the last 50 events for this workspace, most recent first.
+        if (route === '/admin/integrations/events' && method === 'GET') {
+          const eventsCol = db.collection('webhookEvents')
+          const events = await eventsCol.find({ workspaceId })
+            .sort({ createdAt: -1 })
+            .limit(50)
+            .project({ _id: 0, id: 1, event: 1, status: 1, retryCount: 1, createdAt: 1, lastAttemptAt: 1, deliveries: 1 })
+            .toArray()
+          return handleCORS(NextResponse.json({ events, supportedEvents: EVENT_TYPES }))
+        }
+
+        // ---- Retry a failed webhook event — POST /api/admin/integrations/events/retry ----
+        // Re-sends the original payload to all configured channels and updates the log.
+        if (route === '/admin/integrations/events/retry' && method === 'POST') {
+          const body = await request.json()
+          const eventId = body.eventId
+          if (!eventId) {
+            return handleCORS(NextResponse.json({ error: "eventId is required." }, { status: 400 }))
+          }
+          const eventsCol = db.collection('webhookEvents')
+          const eventDoc = await eventsCol.findOne({ id: eventId, workspaceId })
+          if (!eventDoc) {
+            return handleCORS(NextResponse.json({ error: "Event not found." }, { status: 404 }))
+          }
+          if (eventDoc.retryCount >= 3) {
+            return handleCORS(NextResponse.json({ error: "Maximum retries (3) reached for this event." }, { status: 409 }))
+          }
+          // Re-send to all configured channels using the stored payload.
+          const cfg = (await settingsCol.findOne({ _id: workspaceId }))?.integrations
+          if (!cfg) {
+            return handleCORS(NextResponse.json({ error: "No integrations configured." }, { status: 400 }))
+          }
+          const retryJobs = []
+          if (cfg.slackUrl) retryJobs.push(['slack', sendIntegration('slack', cfg.slackUrl, null, eventDoc.payload)])
+          if (cfg.teamsUrl) retryJobs.push(['teams', sendIntegration('teams', cfg.teamsUrl, null, eventDoc.payload)])
+          if (cfg.webhookUrl) retryJobs.push(['webhook', sendIntegration('webhook', cfg.webhookUrl, cfg.webhookSecret, eventDoc.payload)])
+          if (!retryJobs.length) {
+            return handleCORS(NextResponse.json({ error: "No channels configured to retry." }, { status: 400 }))
+          }
+          const retryResults = await Promise.allSettled(retryJobs.map(([, p]) => p))
+          const deliveries = retryResults.map((r, k) => ({
+            channel: retryJobs[k][0],
+            ok: r.status === 'fulfilled' && r.value.ok,
+            status: r.status === 'fulfilled' ? (r.value.status || null) : null,
+            error: r.status === 'fulfilled' ? (r.value.error || null) : 'promise_rejected',
+          }))
+          const anyFailed = deliveries.some((d) => !d.ok)
+          const newStatus = anyFailed ? (deliveries.some((d) => d.ok) ? 'partial' : 'failed') : 'delivered'
+          await eventsCol.updateOne({ id: eventId }, {
+            $set: { deliveries, status: newStatus, lastAttemptAt: new Date().toISOString() },
+            $inc: { retryCount: 1 },
+          })
+          return handleCORS(NextResponse.json({ ok: !anyFailed, status: newStatus, deliveries, retryCount: eventDoc.retryCount + 1 }))
         }
 
         return handleCORS(NextResponse.json({ error: "Not found" }, { status: 404 }))
@@ -2989,6 +3140,8 @@ Evaluate the sales rep's performance and return JSON with:
           const doc = { id: uuidv4(), orgId, createdBy: authedUser.email, createdAt: new Date().toISOString(), ...checked.value }
           await acol.insertOne(doc)
           console.log(`[assignments] created org=${orgId}`)
+          // Emit assignment.created webhook event (best-effort, never delays response).
+          emitWebhookEvent(authedUser.workspaceId, buildAssignmentCreatedPayload(doc)).catch(() => {})
           return handleCORS(NextResponse.json({ id: doc.id }))
         }
 
@@ -3159,6 +3312,8 @@ Evaluate the sales rep's performance and return JSON with:
                 await acol.insertOne(assignment)
                 created.push({ repEmail, ruleName: rule.name, reason: triggerReason, assignmentId: assignment.id })
                 existingKeys.add(autoKey(rule.id, repEmail))
+                // Emit assignment.created for auto-generated assignments.
+                emitWebhookEvent(authedUser.workspaceId, buildAssignmentCreatedPayload(assignment)).catch(() => {})
               }
             }
           }
