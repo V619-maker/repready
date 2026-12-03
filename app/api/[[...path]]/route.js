@@ -58,6 +58,28 @@ function getCallerIp(request) {
     || 'unknown'
 }
 
+// ── Audit log helper ──────────────────────────────────────────────────────
+// Writes an immutable audit record to the `auditLogs` collection.
+// action: short slug (e.g. 'rep.role_changed', 'criteria.updated')
+// actor: { email, orgId, ip }
+// details: free-form object with what changed (before/after, target, etc.)
+// Best-effort — never throws; a failed log write must not break the admin action.
+async function insertAuditLog(db, action, actor, details = {}) {
+  try {
+    await db.collection('auditLogs').insertOne({
+      _id: uuidv4(),
+      action,
+      actorEmail: actor.email,
+      orgId: actor.orgId,
+      ip: actor.ip || 'unknown',
+      details,
+      createdAt: new Date().toISOString(),
+    })
+  } catch (err) {
+    console.error('[audit] failed to write log:', err?.message)
+  }
+}
+
 // Shared transcript scoring — the same Gemini "combined analyst" call used by
 // POST /api/boardroom (call 1) and, as of the Sprint 27 audit fix, as a
 // server-side sanity check on POST /api/sessions before trusting a
@@ -1786,9 +1808,15 @@ Evaluate the sales rep's performance and return JSON with:
         }
         const targetUser = data[0]
 
+        const previousRole = targetUser.publicMetadata?.role || 'rep'
         await client.users.updateUserMetadata(targetUser.id, {
           publicMetadata: { role: newRole }
         })
+
+        const db = await getDb()
+        await insertAuditLog(db, 'rep.role_changed', {
+          email: authedUser.email, orgId, ip: getCallerIp(request)
+        }, { targetEmail, previousRole, newRole })
 
         return handleCORS(NextResponse.json({
           userEmail: targetEmail,
@@ -1907,11 +1935,16 @@ Evaluate the sales rep's performance and return JSON with:
         }
 
         const db = await getDb()
+        const previousDoc = await db.collection('orgCriteria').findOne({ _id: orgId })
         await db.collection('orgCriteria').updateOne(
           { _id: orgId },
           { $set: { criteria, updatedAt: new Date().toISOString(), updatedBy: authedUser.email } },
           { upsert: true }
         )
+
+        await insertAuditLog(db, 'criteria.updated', {
+          email: authedUser.email, orgId, ip: getCallerIp(request)
+        }, { criteriaCount: criteria.length, wasDefault: !previousDoc })
 
         return handleCORS(NextResponse.json({ orgId, criteria }))
       } catch (error) {
@@ -1938,6 +1971,9 @@ Evaluate the sales rep's performance and return JSON with:
         const rlRes = await enforceRateLimit(request, db, authedUser.email, 'adminWrite')
         if (rlRes) return handleCORS(rlRes)
         await db.collection('orgCriteria').deleteOne({ _id: orgId })
+        await insertAuditLog(db, 'criteria.reset', {
+          email: authedUser.email, orgId, ip: getCallerIp(request)
+        }, {})
         return handleCORS(NextResponse.json({ orgId, criteria: DEFAULT_CRITERIA }))
       } catch (error) {
         console.error('Admin criteria DELETE error:', error)
@@ -2380,6 +2416,9 @@ Evaluate the sales rep's performance and return JSON with:
             if (kind === 'webhook') unset['integrations.webhookSecret'] = ''
             await settingsCol.updateOne({ _id: workspaceId }, { $unset: unset, $set: { updatedAt: now, updatedBy: authedUser.email } }, { upsert: true })
             console.log(`[integrations] removed ${kind} workspace=${workspaceId}`)
+            await insertAuditLog(db, 'integration.removed', {
+              email: authedUser.email, orgId: authedUser.orgId, ip: getCallerIp(request)
+            }, { kind })
             const cfg = (await settingsCol.findOne({ _id: workspaceId }))?.integrations
             return handleCORS(NextResponse.json({ configured: view(cfg) }))
           }
@@ -2395,6 +2434,9 @@ Evaluate the sales rep's performance and return JSON with:
           }
           await settingsCol.updateOne({ _id: workspaceId }, { $set: set }, { upsert: true })
           console.log(`[integrations] saved ${kind} workspace=${workspaceId}`)
+          await insertAuditLog(db, 'integration.configured', {
+            email: authedUser.email, orgId: authedUser.orgId, ip: getCallerIp(request)
+          }, { kind, rotatedSecret: !!newSecret })
           const cfg = (await settingsCol.findOne({ _id: workspaceId }))?.integrations
           // The signing secret is shown only in this response.
           return handleCORS(NextResponse.json({ configured: view(cfg), newSecret }))
@@ -3531,6 +3573,10 @@ Evaluate the sales rep's performance and return JSON with:
               { upsert: true }
             )
 
+            await insertAuditLog(db, 'lms.config_updated', {
+              email: user.email, orgId, ip: getCallerIp(request)
+            }, { lmsName: lmsName || undefined })
+
             return handleCORS(NextResponse.json({ saved: true }))
           }
 
@@ -3541,6 +3587,206 @@ Evaluate the sales rep's performance and return JSON with:
       } catch (error) {
         console.error('LMS integration error:', error?.message)
         return handleCORS(NextResponse.json({ error: 'LMS request failed.' }, { status: 500 }))
+      }
+    }
+
+    // ---------------------------------------------------------------------
+    // Enterprise: Audit Logs + Org Settings + SSO Config (Sprint 90)
+    //   Manager/admin: GET /api/admin/audit-logs       — query audit trail
+    //   Manager/admin: GET /api/admin/org-settings      — read org config
+    //   Manager/admin: POST /api/admin/org-settings     — update org config
+    //   Manager/admin: GET /api/admin/sso-config        — read SSO settings
+    //   Manager/admin: POST /api/admin/sso-config       — update SSO settings
+    // All manager-only, scoped to the caller's own org. Audit logs are
+    // immutable — no delete endpoint.
+    // ---------------------------------------------------------------------
+    if (route === '/admin/audit-logs' && method === 'GET') {
+      try {
+        const authedUser = await getAuthedUser()
+        if (!authedUser) return handleCORS(NextResponse.json({ error: 'Unauthorized' }, { status: 401 }))
+        if (authedUser.role !== 'manager') return handleCORS(NextResponse.json({ error: 'Forbidden' }, { status: 403 }))
+        const orgId = authedUser.orgId
+        if (!orgId) return handleCORS(NextResponse.json({ error: 'Unable to determine organization' }, { status: 400 }))
+        const db = await getDb()
+        const rlRes = await enforceRateLimit(request, db, authedUser.email, 'adminRead')
+        if (rlRes) return handleCORS(rlRes)
+
+        const url = new URL(request.url)
+        const page = Math.max(1, parseInt(url.searchParams.get('page') || '1', 10))
+        const limit = Math.min(100, Math.max(1, parseInt(url.searchParams.get('limit') || '50', 10)))
+        const actionFilter = url.searchParams.get('action') || null
+        const days = Math.min(365, Math.max(1, parseInt(url.searchParams.get('days') || '90', 10)))
+
+        const since = new Date(Date.now() - days * 86400000).toISOString()
+        const query = { orgId, createdAt: { $gte: since } }
+        if (actionFilter) query.action = actionFilter
+
+        const [logs, total] = await Promise.all([
+          db.collection('auditLogs')
+            .find(query)
+            .sort({ createdAt: -1 })
+            .skip((page - 1) * limit)
+            .limit(limit)
+            .toArray(),
+          db.collection('auditLogs').countDocuments(query)
+        ])
+
+        return handleCORS(NextResponse.json({
+          logs,
+          pagination: { page, limit, total, totalPages: Math.ceil(total / limit) }
+        }))
+      } catch (error) {
+        console.error('Audit logs GET error:', error)
+        return handleCORS(NextResponse.json({ error: 'Failed to load audit logs.' }, { status: 500 }))
+      }
+    }
+
+    // GET/POST /api/admin/org-settings — org-level configuration
+    if (route === '/admin/org-settings') {
+      try {
+        const authedUser = await getAuthedUser()
+        if (!authedUser) return handleCORS(NextResponse.json({ error: 'Unauthorized' }, { status: 401 }))
+        if (authedUser.role !== 'manager') return handleCORS(NextResponse.json({ error: 'Forbidden' }, { status: 403 }))
+        const orgId = authedUser.orgId
+        if (!orgId) return handleCORS(NextResponse.json({ error: 'Unable to determine organization' }, { status: 400 }))
+        const db = await getDb()
+        const rlRes = await enforceRateLimit(request, db, authedUser.email, method === 'GET' ? 'adminRead' : 'adminWrite')
+        if (rlRes) return handleCORS(rlRes)
+
+        const col = db.collection('orgSettings')
+
+        if (method === 'GET') {
+          const doc = await col.findOne({ _id: orgId })
+          return handleCORS(NextResponse.json({
+            orgId,
+            orgName: doc?.orgName || orgId,
+            practiceRequirements: doc?.practiceRequirements || { minSessionsPerWeek: 0, minScore: 0 },
+            features: doc?.features || { benchmarksEnabled: true, coachingEnabled: true, correlationEnabled: true, assignmentsEnabled: true, lmsEnabled: true },
+            createdAt: doc?.createdAt || null,
+            updatedAt: doc?.updatedAt || null,
+          }))
+        }
+
+        if (method === 'POST') {
+          const body = await request.json()
+          const update = { updatedAt: new Date().toISOString(), updatedBy: authedUser.email }
+
+          if (body.orgName !== undefined) {
+            const name = typeof body.orgName === 'string' ? body.orgName.trim().slice(0, 100) : ''
+            if (name) update.orgName = name
+          }
+          if (body.practiceRequirements && typeof body.practiceRequirements === 'object') {
+            const pr = body.practiceRequirements
+            update.practiceRequirements = {
+              minSessionsPerWeek: Math.max(0, Math.min(20, parseInt(pr.minSessionsPerWeek, 10) || 0)),
+              minScore: Math.max(0, Math.min(100, parseInt(pr.minScore, 10) || 0)),
+            }
+          }
+          if (body.features && typeof body.features === 'object') {
+            update.features = {
+              benchmarksEnabled: body.features.benchmarksEnabled !== false,
+              coachingEnabled: body.features.coachingEnabled !== false,
+              correlationEnabled: body.features.correlationEnabled !== false,
+              assignmentsEnabled: body.features.assignmentsEnabled !== false,
+              lmsEnabled: body.features.lmsEnabled !== false,
+            }
+          }
+
+          await col.updateOne({ _id: orgId }, { $set: update, $setOnInsert: { createdAt: new Date().toISOString() } }, { upsert: true })
+          await insertAuditLog(db, 'org.settings_updated', {
+            email: authedUser.email, orgId, ip: getCallerIp(request)
+          }, { fields: Object.keys(update).filter(k => k !== 'updatedAt' && k !== 'updatedBy') })
+
+          const doc = await col.findOne({ _id: orgId })
+          return handleCORS(NextResponse.json({
+            orgId,
+            orgName: doc?.orgName || orgId,
+            practiceRequirements: doc?.practiceRequirements || {},
+            features: doc?.features || {},
+            updatedAt: doc?.updatedAt,
+          }))
+        }
+
+        return handleCORS(NextResponse.json({ error: 'Method not allowed' }, { status: 405 }))
+      } catch (error) {
+        console.error('Org settings error:', error)
+        return handleCORS(NextResponse.json({ error: 'Failed to process org settings.' }, { status: 500 }))
+      }
+    }
+
+    // GET/POST /api/admin/sso-config — SSO/auth policy configuration
+    // Clerk handles actual SAML/OIDC SSO — this stores org-level auth preferences
+    // (enforcement mode, allowed domains, session policies).
+    if (route === '/admin/sso-config') {
+      try {
+        const authedUser = await getAuthedUser()
+        if (!authedUser) return handleCORS(NextResponse.json({ error: 'Unauthorized' }, { status: 401 }))
+        if (authedUser.role !== 'manager') return handleCORS(NextResponse.json({ error: 'Forbidden' }, { status: 403 }))
+        const orgId = authedUser.orgId
+        if (!orgId) return handleCORS(NextResponse.json({ error: 'Unable to determine organization' }, { status: 400 }))
+        const db = await getDb()
+        const rlRes = await enforceRateLimit(request, db, authedUser.email, method === 'GET' ? 'adminRead' : 'adminWrite')
+        if (rlRes) return handleCORS(rlRes)
+
+        const col = db.collection('ssoConfig')
+
+        if (method === 'GET') {
+          const doc = await col.findOne({ _id: orgId })
+          return handleCORS(NextResponse.json({
+            orgId,
+            ssoEnabled: doc?.ssoEnabled || false,
+            ssoProvider: doc?.ssoProvider || '',
+            ssoEnforced: doc?.ssoEnforced || false,
+            allowedDomains: doc?.allowedDomains || [orgId],
+            sessionMaxHours: doc?.sessionMaxHours || 24,
+            mfaRequired: doc?.mfaRequired || false,
+            updatedAt: doc?.updatedAt || null,
+          }))
+        }
+
+        if (method === 'POST') {
+          const body = await request.json()
+          const update = { updatedAt: new Date().toISOString(), updatedBy: authedUser.email }
+
+          if (body.ssoEnabled !== undefined) update.ssoEnabled = !!body.ssoEnabled
+          if (body.ssoProvider !== undefined) {
+            const p = typeof body.ssoProvider === 'string' ? body.ssoProvider.trim().slice(0, 50) : ''
+            update.ssoProvider = p
+          }
+          if (body.ssoEnforced !== undefined) update.ssoEnforced = !!body.ssoEnforced
+          if (Array.isArray(body.allowedDomains)) {
+            update.allowedDomains = body.allowedDomains
+              .filter(d => typeof d === 'string' && d.trim())
+              .map(d => d.trim().toLowerCase().slice(0, 100))
+              .slice(0, 10)
+          }
+          if (body.sessionMaxHours !== undefined) {
+            update.sessionMaxHours = Math.max(1, Math.min(720, parseInt(body.sessionMaxHours, 10) || 24))
+          }
+          if (body.mfaRequired !== undefined) update.mfaRequired = !!body.mfaRequired
+
+          await col.updateOne({ _id: orgId }, { $set: update, $setOnInsert: { createdAt: new Date().toISOString() } }, { upsert: true })
+          await insertAuditLog(db, 'sso.config_updated', {
+            email: authedUser.email, orgId, ip: getCallerIp(request)
+          }, { fields: Object.keys(update).filter(k => k !== 'updatedAt' && k !== 'updatedBy') })
+
+          const doc = await col.findOne({ _id: orgId })
+          return handleCORS(NextResponse.json({
+            orgId,
+            ssoEnabled: doc?.ssoEnabled || false,
+            ssoProvider: doc?.ssoProvider || '',
+            ssoEnforced: doc?.ssoEnforced || false,
+            allowedDomains: doc?.allowedDomains || [],
+            sessionMaxHours: doc?.sessionMaxHours || 24,
+            mfaRequired: doc?.mfaRequired || false,
+            updatedAt: doc?.updatedAt,
+          }))
+        }
+
+        return handleCORS(NextResponse.json({ error: 'Method not allowed' }, { status: 405 }))
+      } catch (error) {
+        console.error('SSO config error:', error)
+        return handleCORS(NextResponse.json({ error: 'Failed to process SSO config.' }, { status: 500 }))
       }
     }
 

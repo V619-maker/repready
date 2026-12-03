@@ -152,6 +152,7 @@ export default function LmsPage() {
           <Link href="/dashboard/coaching" style={{ fontSize: 11, color: '#888', textDecoration: 'none', letterSpacing: '0.1em' }}>COACHING</Link>
           <Link href="/dashboard/assignments" style={{ fontSize: 11, color: '#888', textDecoration: 'none', letterSpacing: '0.1em' }}>AUTO ASSIGN</Link>
           <span style={{ fontSize: 11, color: accent, letterSpacing: '0.1em', fontWeight: 700 }}>LMS</span>
+          {user?.publicMetadata?.role === 'manager' && <Link href="/dashboard/admin" style={{ fontSize: 11, color: '#e84545', textDecoration: 'none', letterSpacing: '0.1em', fontWeight: 700 }}>ADMIN</Link>}
         </div>
 
         <h1 style={{ fontSize: 28, fontWeight: 700, color: accent, margin: '0 0 8px' }}>LMS Integration</h1>
