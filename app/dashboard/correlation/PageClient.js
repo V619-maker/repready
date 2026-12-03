@@ -71,6 +71,7 @@ export default function CorrelationPageClient() {
       <Link href="/dashboard/benchmarks" style={{ fontSize: 11, color: 'rgba(255,255,255,0.45)', textDecoration: 'none', letterSpacing: '0.1em' }}>BENCHMARKS</Link>
       <span style={{ fontSize: 11, color: '#ffd700', letterSpacing: '0.1em', borderBottom: '1px solid #ffd700' }}>ROI CORRELATION</span>
       <Link href="/dashboard/assignments" style={{ fontSize: 11, color: 'rgba(255,255,255,0.45)', textDecoration: 'none', letterSpacing: '0.1em' }}>AUTO ASSIGN</Link>
+      <Link href="/dashboard/lms" style={{ fontSize: 11, color: 'rgba(255,255,255,0.45)', textDecoration: 'none', letterSpacing: '0.1em' }}>LMS</Link>
     </div>
   )
 

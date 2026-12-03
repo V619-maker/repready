@@ -3233,6 +3233,318 @@ Evaluate the sales rep's performance and return JSON with:
     }
 
     // ---------------------------------------------------------------------
+    // LMS / SCORM integration (Sprint 90). SCORM 1.2 package export, xAPI
+    // statements for session data, and LMS configuration storage.
+    // ---------------------------------------------------------------------
+    if (route === '/admin/lms/scorm-package' || route === '/admin/lms/xapi-statements' || route === '/admin/lms/config') {
+      try {
+        const user = await getAuthedUser()
+        if (!user) return handleCORS(NextResponse.json({ error: 'Auth required' }, { status: 401 }))
+        const orgId = user.orgId || user.publicMetadata?.orgId
+        if (!orgId) return handleCORS(NextResponse.json({ error: 'Org required' }, { status: 403 }))
+        const role = user.publicMetadata?.role
+        if (role !== 'manager' && role !== 'admin') {
+          return handleCORS(NextResponse.json({ error: 'Manager role required' }, { status: 403 }))
+        }
+        const rl = checkRateLimit(`lms:${user.id}`, RATE_LIMITS.admin)
+        if (!rl.ok) return handleCORS(NextResponse.json({ error: 'Rate limit exceeded' }, { status: 429 }))
+        const db = await getDb()
+
+        // ----- SCORM 1.2 package download -----
+        if (route === '/admin/lms/scorm-package' && method === 'GET') {
+          const JSZip = require('jszip')
+          const zip = new JSZip()
+
+          // Fetch org sessions for the package metadata
+          const sessions = await db.collection('sessions')
+            .find({ orgId, 'evaluation.overall': { $exists: true } })
+            .sort({ completedAt: -1 })
+            .limit(100)
+            .project({ persona: 1, 'evaluation.overall': 1, completedAt: 1, repEmail: 1 })
+            .toArray()
+
+          const orgName = orgId.replace(/[^a-zA-Z0-9]/g, '_')
+          const packageId = `repready_${orgName}_${Date.now()}`
+
+          // imsmanifest.xml — SCORM 1.2 compliant
+          const manifest = `<?xml version="1.0" encoding="UTF-8"?>
+<manifest identifier="${packageId}" version="1.0"
+  xmlns="http://www.imsproject.org/xsd/imscp_rootv1p1p2"
+  xmlns:adlcp="http://www.adlnet.org/xsd/adlcp_rootv1p2"
+  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+  xsi:schemaLocation="http://www.imsproject.org/xsd/imscp_rootv1p1p2 imscp_rootv1p1p2.xsd
+    http://www.adlnet.org/xsd/adlcp_rootv1p2 adlcp_rootv1p2.xsd">
+  <metadata>
+    <schema>ADL SCORM</schema>
+    <schemaversion>1.2</schemaversion>
+  </metadata>
+  <organizations default="repready_org">
+    <organization identifier="repready_org">
+      <title>RepReady Sales Practice</title>
+      <item identifier="item_1" identifierref="res_1">
+        <title>RepReady Practice Session</title>
+        <adlcp:masteryscore>70</adlcp:masteryscore>
+      </item>
+    </organization>
+  </organizations>
+  <resources>
+    <resource identifier="res_1" type="webcontent" adlcp:scormtype="sco" href="index.html">
+      <file href="index.html"/>
+    </resource>
+  </resources>
+</manifest>`
+
+          // index.html — SCORM 1.2 launcher that communicates with LMS
+          const launcherHtml = `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>RepReady Practice Session</title>
+  <style>
+    body { font-family: Inter, system-ui, sans-serif; background: #0a0a0f; color: #e0e0e0; margin: 0; padding: 40px; }
+    .container { max-width: 800px; margin: 0 auto; }
+    h1 { color: #00c8e0; font-size: 24px; }
+    .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px; margin: 24px 0; }
+    .stat-card { background: #141420; border: 1px solid #1e1e30; border-radius: 8px; padding: 16px; }
+    .stat-label { font-size: 11px; color: #888; text-transform: uppercase; letter-spacing: 0.1em; }
+    .stat-value { font-size: 28px; font-weight: 700; color: #00c8e0; margin-top: 4px; }
+    .session-list { margin-top: 24px; }
+    .session-row { background: #141420; border: 1px solid #1e1e30; border-radius: 6px; padding: 12px 16px; margin-bottom: 8px; display: flex; justify-content: space-between; align-items: center; }
+    .score { font-weight: 700; }
+    .score.high { color: #4ade80; }
+    .score.mid { color: #f5a623; }
+    .score.low { color: #e84545; }
+    .btn { background: #00c8e0; color: #0a0a0f; border: none; padding: 10px 24px; border-radius: 6px; font-weight: 600; cursor: pointer; margin-top: 16px; }
+    .btn:hover { background: #00b0c8; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>RepReady — Sales Practice Results</h1>
+    <div class="stats">
+      <div class="stat-card">
+        <div class="stat-label">Total Sessions</div>
+        <div class="stat-value" id="totalSessions">${sessions.length}</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Avg Score</div>
+        <div class="stat-value" id="avgScore">${sessions.length ? Math.round(sessions.reduce((s, x) => s + (x.evaluation?.overall || 0), 0) / sessions.length) : 0}%</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Reps Practiced</div>
+        <div class="stat-value">${new Set(sessions.map(s => s.repEmail)).size}</div>
+      </div>
+    </div>
+    <div class="session-list">
+      <h2 style="color:#ffd700;font-size:14px;letter-spacing:0.1em;">RECENT SESSIONS</h2>
+      ${sessions.slice(0, 20).map(s => {
+        const score = s.evaluation?.overall || 0
+        const cls = score >= 80 ? 'high' : score >= 60 ? 'mid' : 'low'
+        const date = s.completedAt ? new Date(s.completedAt).toLocaleDateString() : 'N/A'
+        return `<div class="session-row"><span>${s.repEmail || 'Unknown'} — ${s.persona || 'practice'}</span><span class="score ${cls}">${score}%</span><span style="color:#666;font-size:12px;">${date}</span></div>`
+      }).join('\n      ')}
+    </div>
+    <button class="btn" onclick="completeSCO()">Mark Complete</button>
+  </div>
+  <script>
+    var API = null;
+    function findAPI(win) {
+      var tries = 0;
+      while (win && !win.API && tries < 10) { win = win.parent; tries++; }
+      if (win && win.API) return win.API;
+      if (window.opener) {
+        tries = 0; win = window.opener;
+        while (win && !win.API && tries < 10) { win = win.parent; tries++; }
+        if (win && win.API) return win.API;
+      }
+      return null;
+    }
+    function initSCO() {
+      API = findAPI(window);
+      if (API) {
+        API.LMSInitialize('');
+        API.LMSSetValue('cmi.core.lesson_status', 'incomplete');
+        API.LMSSetValue('cmi.core.score.raw', '${sessions.length ? Math.round(sessions.reduce((s, x) => s + (x.evaluation?.overall || 0), 0) / sessions.length) : 0}');
+        API.LMSSetValue('cmi.core.score.min', '0');
+        API.LMSSetValue('cmi.core.score.max', '100');
+        API.LMSCommit('');
+      }
+    }
+    function completeSCO() {
+      if (API) {
+        API.LMSSetValue('cmi.core.lesson_status', 'completed');
+        API.LMSSetValue('cmi.core.exit', 'suspend');
+        API.LMSCommit('');
+        API.LMSFinish('');
+      }
+      document.querySelector('.btn').textContent = 'Completed ✓';
+      document.querySelector('.btn').style.background = '#4ade80';
+    }
+    initSCO();
+  </script>
+</body>
+</html>`
+
+          zip.file('imsmanifest.xml', manifest)
+          zip.file('index.html', launcherHtml)
+
+          const zipBuffer = await zip.generateAsync({ type: 'nodebuffer' })
+
+          return new NextResponse(zipBuffer, {
+            status: 200,
+            headers: {
+              'Content-Type': 'application/zip',
+              'Content-Disposition': `attachment; filename="repready_scorm_${orgName}.zip"`,
+              'Access-Control-Allow-Origin': '*',
+            },
+          })
+        }
+
+        // ----- xAPI statements -----
+        if (route === '/admin/lms/xapi-statements' && method === 'GET') {
+          const days = Math.min(parseInt(searchParams.get('days') || '90', 10), 365)
+          const cutoff = Date.now() - days * 86400000
+
+          const sessions = await db.collection('sessions')
+            .find({
+              orgId,
+              completedAt: { $gte: new Date(cutoff) },
+              'evaluation.overall': { $exists: true },
+            })
+            .sort({ completedAt: -1 })
+            .limit(500)
+            .project({
+              repEmail: 1, persona: 1, completedAt: 1, startedAt: 1,
+              'evaluation.overall': 1, 'evaluation.scores': 1,
+            })
+            .toArray()
+
+          const statements = sessions.map(s => {
+            const durationMs = s.completedAt && s.startedAt
+              ? new Date(s.completedAt).getTime() - new Date(s.startedAt).getTime()
+              : 0
+            const durationISO = durationMs > 0
+              ? `PT${Math.floor(durationMs / 1000)}S`
+              : undefined
+
+            return {
+              id: s._id.toString(),
+              actor: {
+                mbox: `mailto:${s.repEmail || 'unknown@repready.com'}`,
+                name: s.repEmail || 'Unknown Rep',
+                objectType: 'Agent',
+              },
+              verb: {
+                id: 'http://adlnet.gov/expapi/verbs/completed',
+                display: { 'en-US': 'completed' },
+              },
+              object: {
+                id: `https://repready.com/practice/${s.persona || 'general'}`,
+                definition: {
+                  type: 'http://adlnet.gov/expapi/activities/simulation',
+                  name: { 'en-US': `RepReady Practice — ${s.persona || 'General'}` },
+                  description: { 'en-US': `Sales practice simulation with ${s.persona || 'AI buyer'}` },
+                },
+                objectType: 'Activity',
+              },
+              result: {
+                score: {
+                  scaled: (s.evaluation?.overall || 0) / 100,
+                  raw: s.evaluation?.overall || 0,
+                  min: 0,
+                  max: 100,
+                },
+                success: (s.evaluation?.overall || 0) >= 70,
+                completion: true,
+                ...(durationISO && { duration: durationISO }),
+              },
+              timestamp: s.completedAt ? new Date(s.completedAt).toISOString() : new Date().toISOString(),
+              stored: new Date().toISOString(),
+              context: {
+                platform: 'RepReady',
+                extensions: {
+                  'https://repready.com/xapi/scores': s.evaluation?.scores || {},
+                },
+              },
+            }
+          })
+
+          return handleCORS(NextResponse.json({
+            statements,
+            count: statements.length,
+            days,
+          }))
+        }
+
+        // ----- LMS config -----
+        if (route === '/admin/lms/config') {
+          const col = db.collection('lmsConfig')
+
+          if (method === 'GET') {
+            const config = await col.findOne({ orgId })
+            return handleCORS(NextResponse.json({
+              config: config ? {
+                xapiEndpoint: config.xapiEndpoint || '',
+                xapiKey: config.xapiKey ? '••••' + config.xapiKey.slice(-4) : '',
+                xapiEnabled: config.xapiEnabled || false,
+                lmsName: config.lmsName || '',
+                autoSync: config.autoSync || false,
+                updatedAt: config.updatedAt,
+              } : null,
+            }))
+          }
+
+          if (method === 'POST') {
+            const { xapiEndpoint, xapiKey, xapiEnabled, lmsName, autoSync } = body
+
+            // Validate endpoint URL if provided
+            if (xapiEndpoint && typeof xapiEndpoint === 'string') {
+              try { new URL(xapiEndpoint) }
+              catch { return handleCORS(NextResponse.json({ error: 'Invalid xAPI endpoint URL' }, { status: 400 })) }
+              if (xapiEndpoint.length > 500) {
+                return handleCORS(NextResponse.json({ error: 'Endpoint URL too long' }, { status: 400 }))
+              }
+            }
+            if (xapiKey && typeof xapiKey === 'string' && xapiKey.length > 500) {
+              return handleCORS(NextResponse.json({ error: 'API key too long' }, { status: 400 }))
+            }
+            if (lmsName && typeof lmsName === 'string' && lmsName.length > 100) {
+              return handleCORS(NextResponse.json({ error: 'LMS name too long' }, { status: 400 }))
+            }
+
+            const update = {
+              orgId,
+              updatedAt: new Date(),
+              updatedBy: user.id,
+            }
+            if (xapiEndpoint !== undefined) update.xapiEndpoint = xapiEndpoint || ''
+            if (xapiKey !== undefined && xapiKey !== '••••' + (xapiKey || '').slice(-4)) {
+              update.xapiKey = xapiKey || ''
+            }
+            if (xapiEnabled !== undefined) update.xapiEnabled = !!xapiEnabled
+            if (lmsName !== undefined) update.lmsName = lmsName || ''
+            if (autoSync !== undefined) update.autoSync = !!autoSync
+
+            await col.updateOne(
+              { orgId },
+              { $set: update },
+              { upsert: true }
+            )
+
+            return handleCORS(NextResponse.json({ saved: true }))
+          }
+
+          return handleCORS(NextResponse.json({ error: 'Method not allowed' }, { status: 405 }))
+        }
+
+        return handleCORS(NextResponse.json({ error: 'Not found' }, { status: 404 }))
+      } catch (error) {
+        console.error('LMS integration error:', error?.message)
+        return handleCORS(NextResponse.json({ error: 'LMS request failed.' }, { status: 500 }))
+      }
+    }
+
+    // ---------------------------------------------------------------------
     // Custom buyer scenarios (Sprint 71). A manager describes a buyer; reps practise
     // against it through ONE generic "Custom Buyer" ElevenLabs agent that reads the
     // {{scenario_brief}} variable (the four named personas are untouched). Scoped by
