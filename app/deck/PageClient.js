@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useRef } from 'react';
+import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { useUser } from '@clerk/nextjs';
 import { useConversation, ConversationProvider } from '@elevenlabs/react';
@@ -60,6 +61,11 @@ function getQualificationStatus(hostilityPercent, score) {
 function RepReadyDashboard() {
   const { user, isLoaded } = useUser();
   const userEmail = user?.primaryEmailAddress?.emailAddress || '';
+  const searchParams = useSearchParams();
+  const prepMeetingId = searchParams.get('prep') || '';
+  const prepMeetingName = searchParams.get('meeting') || '';
+  const prepMeetingTime = searchParams.get('meetingTime') || '';
+  const prepDealId = searchParams.get('deal') || '';
 
   const [activeAgent, setActiveAgent] = useState(null);
   const [noSpeechDetected, setNoSpeechDetected] = useState(false);
@@ -242,9 +248,17 @@ function RepReadyDashboard() {
     if (!isLoaded || !user) return;
     fetch('/api/crm/deals')
       .then(r => (r.ok ? r.json() : null))
-      .then(j => { if (j?.enabled && Array.isArray(j.deals)) setCrmDeals(j.deals); })
+      .then(j => {
+        if (j?.enabled && Array.isArray(j.deals)) {
+          setCrmDeals(j.deals);
+          // Auto-select deal when arriving via a calendar prep link
+          if (prepDealId && j.deals.some(d => d.id === prepDealId)) {
+            setSelectedDealId(prepDealId);
+          }
+        }
+      })
       .catch(() => {});
-  }, [isLoaded, user]);
+  }, [isLoaded, user, prepDealId]);
 
   // Company-made buyers (Sprint 71). Only fetched when the Custom Buyer agent is configured.
   const [scenarios, setScenarios] = useState([]);
@@ -401,6 +415,16 @@ function RepReadyDashboard() {
         } finally {
           clearTimeout(dealTimeout);
         }
+      }
+
+      // Meeting context from calendar prep link (Sprint 94).
+      // Always passed so a prompt mentioning {{meeting_context}} sees a stable value.
+      dynamicVariables.meeting_context = 'No meeting context.';
+      if (prepMeetingId) {
+        const parts = [];
+        if (prepMeetingName) parts.push(`Meeting: ${prepMeetingName}`);
+        if (prepMeetingTime) parts.push(`Scheduled: ${new Date(prepMeetingTime).toLocaleString()}`);
+        if (parts.length) dynamicVariables.meeting_context = parts.join('. ') + '.';
       }
 
       await conversation.startSession({
@@ -941,6 +965,25 @@ let boardroomScoreResultId = null;
                 </div>
               </div>
             </div>
+
+            {prepMeetingId && conversation.status !== 'connected' && (
+              <div className="px-6 py-3 border-t border-cyan-500/30 bg-cyan-950/30">
+                <div className="text-[10px] uppercase tracking-[0.2em] text-cyan-400 mb-1">
+                  &gt; PRE-MEETING PREP
+                </div>
+                <div className="text-sm text-zinc-200 font-medium">
+                  {prepMeetingName || 'Upcoming Meeting'}
+                </div>
+                {prepMeetingTime && (
+                  <div className="text-xs text-zinc-400 mt-1">
+                    {new Date(prepMeetingTime).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}
+                  </div>
+                )}
+                <p className="text-[11px] text-cyan-500/80 mt-2 normal-case tracking-normal">
+                  Practice for this meeting. {selectedDealId ? 'Deal context loaded below.' : 'Select a deal below if one applies.'}
+                </p>
+              </div>
+            )}
 
             {crmDeals.length > 0 && conversation.status !== 'connected' && (
               <div className="px-6 py-3 border-t border-cyan-500/30 text-[10px] uppercase tracking-[0.2em] text-zinc-400">
