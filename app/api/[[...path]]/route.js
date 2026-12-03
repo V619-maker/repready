@@ -4940,8 +4940,27 @@ if (route === '/boardroom' && method === 'POST') {
           dealMap[s.crmDealId].reps.add(s.userEmail)
         }
 
-        // Fetch deal outcomes from CRM if connected
+        // Use pre-synced deal outcomes from the cron job when available,
+        // then fill gaps from live CRM for deals that haven't been synced yet.
         let dealOutcomes = {} // dealId -> { stage, amount, closeDate, won, lost }
+
+        // Phase 2: check for pre-synced outcomes written by /api/cron/sync-deal-outcomes
+        for (const [dealId, d] of Object.entries(dealMap)) {
+          const syncedSession = d.sessions.find(s => s.dealOutcome && s.dealOutcome !== 'open')
+          if (syncedSession) {
+            dealOutcomes[dealId] = {
+              dealId,
+              stage: syncedSession.dealStage || '',
+              amount: syncedSession.dealAmount || 0,
+              closeDate: syncedSession.dealClosedAt || null,
+              won: syncedSession.dealOutcome === 'won',
+              lost: syncedSession.dealOutcome === 'lost',
+              open: false,
+            }
+          }
+        }
+
+        // Fall back to live CRM lookup for deals without synced outcomes
         if (hasCrm) {
           try {
             // Try to open a CRM session using a manager-level lookup
@@ -4951,8 +4970,8 @@ if (route === '/boardroom' && method === 'POST') {
               const sess = await openCrmSession(adapter, fetch, wsDoc.crm.creds, workspaceId, sampleEmail)
               if (sess.ok) {
                 const labels = await adapter.stageLabels(fetch, sess.ctx)
-                // Fetch outcome for each unique deal (batch, up to 50)
-                const dealIds = Object.keys(dealMap).slice(0, 50)
+                // Fetch outcome for deals not already resolved by the cron sync (batch, up to 50)
+                const dealIds = Object.keys(dealMap).filter(id => !dealOutcomes[id]).slice(0, 50)
                 const outcomes = await Promise.allSettled(
                   dealIds.map(async (dealId) => {
                     try {
