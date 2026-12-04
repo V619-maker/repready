@@ -33,6 +33,12 @@ import { NextResponse } from 'next/server'
 const RETENTION_DAYS = 90
 const ELEVENLABS_API_BASE = 'https://api.elevenlabs.io/v1/convai'
 
+export const dynamic = 'force-dynamic'
+export const maxDuration = 60
+
+const MAX_PAGES = 50          // safety cap: 50 pages × 100 = 5 000 conversations max
+const DELETE_BATCH_SIZE = 10  // parallel deletes per batch
+
 export async function GET(request) {
   // Vercel Cron sends this header automatically when CRON_SECRET is set
   // in the project's env vars — this also lets you trigger it manually
@@ -58,12 +64,12 @@ export async function GET(request) {
     const allConversations = []
     let cursor = null
     let hasMore = true
+    let pageCount = 0
 
-    // Paginate through every conversation on the account. If your
-    // ElevenLabs account has agents beyond RepReady's four personas, this
-    // will also see those — narrow with an agent_id filter per request if
-    // that's ever a concern.
-    while (hasMore) {
+    // Paginate through conversations, capped at MAX_PAGES to prevent
+    // runaway loops that could exceed Vercel's function timeout.
+    while (hasMore && pageCount < MAX_PAGES) {
+      pageCount++
       const url = new URL(`${ELEVENLABS_API_BASE}/conversations`)
       url.searchParams.set('page_size', '100')
       if (cursor) url.searchParams.set('cursor', cursor)
@@ -96,16 +102,25 @@ export async function GET(request) {
 
     const deletionResults = []
     if (isLive) {
-      for (const convo of eligibleForDeletion) {
-        const convoId = convo.conversation_id || convo.id
-        try {
-          const delRes = await fetch(`${ELEVENLABS_API_BASE}/conversations/${convoId}`, {
-            method: 'DELETE',
-            headers: { 'xi-api-key': apiKey }
+      // Delete in parallel batches to avoid sequential timeout risk
+      for (let i = 0; i < eligibleForDeletion.length; i += DELETE_BATCH_SIZE) {
+        const batch = eligibleForDeletion.slice(i, i + DELETE_BATCH_SIZE)
+        const batchResults = await Promise.allSettled(
+          batch.map(async (convo) => {
+            const convoId = convo.conversation_id || convo.id
+            try {
+              const delRes = await fetch(`${ELEVENLABS_API_BASE}/conversations/${convoId}`, {
+                method: 'DELETE',
+                headers: { 'xi-api-key': apiKey }
+              })
+              return { conversationId: convoId, deleted: delRes.ok, status: delRes.status }
+            } catch (err) {
+              return { conversationId: convoId, deleted: false, error: String(err) }
+            }
           })
-          deletionResults.push({ conversationId: convoId, deleted: delRes.ok, status: delRes.status })
-        } catch (err) {
-          deletionResults.push({ conversationId: convoId, deleted: false, error: String(err) })
+        )
+        for (const r of batchResults) {
+          deletionResults.push(r.status === 'fulfilled' ? r.value : { deleted: false, error: String(r.reason) })
         }
       }
     }
@@ -113,6 +128,8 @@ export async function GET(request) {
     return NextResponse.json({
       mode: isLive ? 'live' : 'dry-run',
       retentionDays: RETENTION_DAYS,
+      pagesScanned: pageCount,
+      truncated: pageCount >= MAX_PAGES && hasMore,
       totalConversationsChecked: allConversations.length,
       eligibleForDeletionCount: eligibleForDeletion.length,
       eligibleForDeletion: eligibleForDeletion.map((c) => ({

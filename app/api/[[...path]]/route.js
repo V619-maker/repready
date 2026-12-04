@@ -212,7 +212,12 @@ async function sendIntegration(kind, url, secret, payload) {
     // Resolve the name first and refuse private/internal addresses (stored address
     // may have been valid when saved but resolve somewhere internal later).
     const host = new URL(check.url).hostname
-    const addrs = await dns.lookup(host, { all: true })
+    let addrs
+    try {
+      addrs = await dns.lookup(host, { all: true })
+    } catch {
+      return { ok: false, error: 'dns_failed' }
+    }
     if (!addrs.length || addrs.some((a) => isPrivateOrLocalAddress(a.address))) return { ok: false, error: 'blocked_address' }
   }
   let body, headers = { 'Content-Type': 'application/json' }
@@ -2111,6 +2116,11 @@ Evaluate the sales rep's performance and return JSON with:
           return handleCORS(NextResponse.json({ error: "Forbidden" }, { status: 403 }))
         }
 
+        // Rate limit file uploads (10 per minute per user)
+        const rlDb = await getDb()
+        const rlBlock = await enforceRateLimit(request, rlDb, authedUser.userId, 'upload')
+        if (rlBlock) return handleCORS(rlBlock)
+
         const formData = await request.formData()
         const file = formData.get('file')
         const docName = formData.get('name')
@@ -3228,7 +3238,7 @@ Evaluate the sales rep's performance and return JSON with:
           const range = 90 // evaluate last 90 days of sessions
           const cutoff = new Date(now - range * 86400000).toISOString()
           const sessions = await db.collection('sessions')
-            .find({ orgId, createdAt: { $gte: cutoff } }, { projection: { userEmail: 1, persona: 1, finalScore: 1, scores: 1, createdAt: 1 } })
+            .find({ orgId, createdAt: { $gte: cutoff } }, { projection: { userEmail: 1, persona: 1, finalScore: 1, dimensions: 1, createdAt: 1 } })
             .limit(50000).toArray()
 
           const knownReps = [...new Set(sessions.map(s => String(s.userEmail || '').toLowerCase()).filter(Boolean))]
@@ -3247,7 +3257,8 @@ Evaluate the sales rep's performance and return JSON with:
             return targets.map(t => autoKey(a.autoRuleId, t))
           }).flat())
 
-          const DIMENSION_KEYS = DEFAULT_CRITERIA.map(c => c.key)
+          const orgCriteria = getCriteriaForOrg(orgId)
+          const DIMENSION_KEYS = orgCriteria.map(c => c.key)
           const created = []
 
           for (const rule of rules) {
@@ -3269,13 +3280,13 @@ Evaluate the sales rep's performance and return JSON with:
                 const dim = rule.triggerDimension
                 if (dim && DIMENSION_KEYS.includes(dim)) {
                   const scores = repSessions
-                    .map(s => s.scores?.[dim])
+                    .map(s => s.dimensions?.[dim])
                     .filter(v => typeof v === 'number')
                   if (scores.length >= 2) {
                     const avg = Math.round(scores.reduce((a, b) => a + b, 0) / scores.length)
                     if (avg < (rule.triggerThreshold || 60)) {
                       shouldTrigger = true
-                      const dimName = DEFAULT_CRITERIA.find(c => c.key === dim)?.name || dim
+                      const dimName = orgCriteria.find(c => c.key === dim)?.name || dim
                       triggerReason = `${dimName} avg is ${avg} (below ${rule.triggerThreshold || 60})`
                     }
                   }
@@ -3384,7 +3395,7 @@ Evaluate the sales rep's performance and return JSON with:
             return handleCORS(NextResponse.json({ error: `triggerType must be one of: ${validTriggers.join(', ')}` }, { status: 400 }))
           }
           if (body.triggerType === 'skill_below') {
-            const validDims = DEFAULT_CRITERIA.map(c => c.key)
+            const validDims = getCriteriaForOrg(orgId).map(c => c.key)
             if (!validDims.includes(body.triggerDimension)) {
               return handleCORS(NextResponse.json({ error: `triggerDimension must be one of: ${validDims.join(', ')}` }, { status: 400 }))
             }
@@ -3470,13 +3481,12 @@ Evaluate the sales rep's performance and return JSON with:
         if (!user) return handleCORS(NextResponse.json({ error: 'Auth required' }, { status: 401 }))
         const orgId = user.orgId || user.publicMetadata?.orgId
         if (!orgId) return handleCORS(NextResponse.json({ error: 'Org required' }, { status: 403 }))
-        const role = user.publicMetadata?.role
-        if (role !== 'manager' && role !== 'admin') {
+        if (user.role !== 'manager' && user.role !== 'admin') {
           return handleCORS(NextResponse.json({ error: 'Manager role required' }, { status: 403 }))
         }
-        const rl = checkRateLimit(`lms:${user.id}`, RATE_LIMITS.admin)
-        if (!rl.ok) return handleCORS(NextResponse.json({ error: 'Rate limit exceeded' }, { status: 429 }))
         const db = await getDb()
+        const rl = await enforceRateLimit(request, db, `lms:${user.id}`, 'admin')
+        if (rl) return handleCORS(rl)
 
         // ----- SCORM 1.2 package download -----
         if (route === '/admin/lms/scorm-package' && method === 'GET') {
@@ -3485,10 +3495,10 @@ Evaluate the sales rep's performance and return JSON with:
 
           // Fetch org sessions for the package metadata
           const sessions = await db.collection('sessions')
-            .find({ orgId, 'evaluation.overall': { $exists: true } })
-            .sort({ completedAt: -1 })
+            .find({ orgId, finalScore: { $exists: true } })
+            .sort({ createdAt: -1 })
             .limit(100)
-            .project({ persona: 1, 'evaluation.overall': 1, completedAt: 1, repEmail: 1 })
+            .project({ persona: 1, finalScore: 1, dimensions: 1, createdAt: 1, userEmail: 1 })
             .toArray()
 
           const orgName = orgId.replace(/[^a-zA-Z0-9]/g, '_')
@@ -3556,20 +3566,20 @@ Evaluate the sales rep's performance and return JSON with:
       </div>
       <div class="stat-card">
         <div class="stat-label">Avg Score</div>
-        <div class="stat-value" id="avgScore">${sessions.length ? Math.round(sessions.reduce((s, x) => s + (x.evaluation?.overall || 0), 0) / sessions.length) : 0}%</div>
+        <div class="stat-value" id="avgScore">${sessions.length ? Math.round(sessions.reduce((s, x) => s + (x.finalScore || 0), 0) / sessions.length) : 0}%</div>
       </div>
       <div class="stat-card">
         <div class="stat-label">Reps Practiced</div>
-        <div class="stat-value">${new Set(sessions.map(s => s.repEmail)).size}</div>
+        <div class="stat-value">${new Set(sessions.map(s => s.userEmail)).size}</div>
       </div>
     </div>
     <div class="session-list">
       <h2 style="color:#ffd700;font-size:14px;letter-spacing:0.1em;">RECENT SESSIONS</h2>
       ${sessions.slice(0, 20).map(s => {
-        const score = s.evaluation?.overall || 0
+        const score = s.finalScore || 0
         const cls = score >= 80 ? 'high' : score >= 60 ? 'mid' : 'low'
-        const date = s.completedAt ? new Date(s.completedAt).toLocaleDateString() : 'N/A'
-        return `<div class="session-row"><span>${s.repEmail || 'Unknown'} — ${s.persona || 'practice'}</span><span class="score ${cls}">${score}%</span><span style="color:#666;font-size:12px;">${date}</span></div>`
+        const date = s.createdAt ? new Date(s.createdAt).toLocaleDateString() : 'N/A'
+        return `<div class="session-row"><span>${s.userEmail || 'Unknown'} — ${s.persona || 'practice'}</span><span class="score ${cls}">${score}%</span><span style="color:#666;font-size:12px;">${date}</span></div>`
       }).join('\n      ')}
     </div>
     <button class="btn" onclick="completeSCO()">Mark Complete</button>
@@ -3592,7 +3602,7 @@ Evaluate the sales rep's performance and return JSON with:
       if (API) {
         API.LMSInitialize('');
         API.LMSSetValue('cmi.core.lesson_status', 'incomplete');
-        API.LMSSetValue('cmi.core.score.raw', '${sessions.length ? Math.round(sessions.reduce((s, x) => s + (x.evaluation?.overall || 0), 0) / sessions.length) : 0}');
+        API.LMSSetValue('cmi.core.score.raw', '${sessions.length ? Math.round(sessions.reduce((s, x) => s + (x.finalScore || 0), 0) / sessions.length) : 0}');
         API.LMSSetValue('cmi.core.score.min', '0');
         API.LMSSetValue('cmi.core.score.max', '100');
         API.LMSCommit('');
@@ -3636,20 +3646,20 @@ Evaluate the sales rep's performance and return JSON with:
           const sessions = await db.collection('sessions')
             .find({
               orgId,
-              completedAt: { $gte: new Date(cutoff) },
-              'evaluation.overall': { $exists: true },
+              createdAt: { $gte: new Date(cutoff) },
+              finalScore: { $exists: true },
             })
-            .sort({ completedAt: -1 })
+            .sort({ createdAt: -1 })
             .limit(500)
             .project({
-              repEmail: 1, persona: 1, completedAt: 1, startedAt: 1,
-              'evaluation.overall': 1, 'evaluation.scores': 1,
+              userEmail: 1, persona: 1, createdAt: 1, startedAt: 1,
+              finalScore: 1, dimensions: 1,
             })
             .toArray()
 
           const statements = sessions.map(s => {
-            const durationMs = s.completedAt && s.startedAt
-              ? new Date(s.completedAt).getTime() - new Date(s.startedAt).getTime()
+            const durationMs = s.createdAt && s.startedAt
+              ? new Date(s.createdAt).getTime() - new Date(s.startedAt).getTime()
               : 0
             const durationISO = durationMs > 0
               ? `PT${Math.floor(durationMs / 1000)}S`
@@ -3658,8 +3668,8 @@ Evaluate the sales rep's performance and return JSON with:
             return {
               id: s._id.toString(),
               actor: {
-                mbox: `mailto:${s.repEmail || 'unknown@repready.com'}`,
-                name: s.repEmail || 'Unknown Rep',
+                mbox: `mailto:${s.userEmail || 'unknown@repready.com'}`,
+                name: s.userEmail || 'Unknown Rep',
                 objectType: 'Agent',
               },
               verb: {
@@ -3677,21 +3687,21 @@ Evaluate the sales rep's performance and return JSON with:
               },
               result: {
                 score: {
-                  scaled: (s.evaluation?.overall || 0) / 100,
-                  raw: s.evaluation?.overall || 0,
+                  scaled: (s.finalScore || 0) / 100,
+                  raw: s.finalScore || 0,
                   min: 0,
                   max: 100,
                 },
-                success: (s.evaluation?.overall || 0) >= 70,
+                success: (s.finalScore || 0) >= 70,
                 completion: true,
                 ...(durationISO && { duration: durationISO }),
               },
-              timestamp: s.completedAt ? new Date(s.completedAt).toISOString() : new Date().toISOString(),
+              timestamp: s.createdAt ? new Date(s.createdAt).toISOString() : new Date().toISOString(),
               stored: new Date().toISOString(),
               context: {
                 platform: 'RepReady',
                 extensions: {
-                  'https://repready.com/xapi/scores': s.evaluation?.scores || {},
+                  'https://repready.com/xapi/scores': s.dimensions || {},
                 },
               },
             }
@@ -3723,6 +3733,7 @@ Evaluate the sales rep's performance and return JSON with:
           }
 
           if (method === 'POST') {
+            const body = await request.json()
             const { xapiEndpoint, xapiKey, xapiEnabled, lmsName, autoSync } = body
 
             // Validate endpoint URL if provided
@@ -4558,11 +4569,14 @@ if (route === '/boardroom' && method === 'POST') {
           { error: "Unable to determine organization from account email" }, { status: 400 }
         ))
 
+        const db = await getDb()
+        const rl = await enforceRateLimit(request, db, `analytics:${authedUser.id}`, 'admin')
+        if (rl) return handleCORS(rl)
+
         const url = new URL(request.url)
         const range = parseInt(url.searchParams.get('range') || '90', 10)
         const repEmail = url.searchParams.get('repEmail') || null
 
-        const db = await getDb()
         const criteria = await getCriteriaForOrg(orgId)
         const DIMENSION_KEYS = criteria.map(c => c.key)
 
@@ -4880,11 +4894,13 @@ if (route === '/boardroom' && method === 'POST') {
           { error: "Unable to determine organization from account email" }, { status: 400 }
         ))
 
+        const db = await getDb()
+        const rl = await enforceRateLimit(request, db, `analytics:${authedUser.id}`, 'admin')
+        if (rl) return handleCORS(rl)
+
         const workspaceId = authedUser.workspaceId
         const url = new URL(request.url)
         const range = parseInt(url.searchParams.get('range') || '90', 10)
-
-        const db = await getDb()
 
         // Fetch workspace CRM settings
         const wsDoc = workspaceId ? await db.collection('workspaceSettings').findOne({ _id: workspaceId }) : null
@@ -5228,6 +5244,9 @@ if (route === '/boardroom' && method === 'POST') {
         const repEmailFilter = url.searchParams.get('repEmail') || null
 
         const db = await getDb()
+        const rl = await enforceRateLimit(request, db, `analytics:${authedUser.id}`, 'admin')
+        if (rl) return handleCORS(rl)
+
         const criteria = await getCriteriaForOrg(orgId)
         const DIMENSION_KEYS = criteria.map(c => c.key)
 
@@ -5548,6 +5567,9 @@ if (route === '/boardroom' && method === 'POST') {
         const range = parseInt(url.searchParams.get('range') || '90', 10)
 
         const db = await getDb()
+        const rl = await enforceRateLimit(request, db, `analytics:${authedUser.id}`, 'admin')
+        if (rl) return handleCORS(rl)
+
         const criteria = await getCriteriaForOrg(orgId)
         const DIMENSION_KEYS = criteria.map(c => c.key)
 
@@ -5794,6 +5816,9 @@ if (route === '/boardroom' && method === 'POST') {
         const format = url.searchParams.get('format') || 'json'
 
         const db = await getDb()
+        const rl = await enforceRateLimit(request, db, `analytics:${authedUser.id}`, 'admin')
+        if (rl) return handleCORS(rl)
+
         const criteria = await getCriteriaForOrg(orgId)
         const DIMENSION_KEYS = criteria.map(c => c.key)
 
@@ -5856,27 +5881,37 @@ if (route === '/boardroom' && method === 'POST') {
               if (sess.ok) {
                 const labels = await adapter.stageLabels(fetch, sess.ctx)
 
-                // Fetch all org deals from CRM (the adapter's listDeals with broad filter)
-                // Try to get all deals for the org
+                // Fetch all org deals from CRM by querying each unique rep's deals
+                // listDeals expects a string ownerId, not an object — aggregate across all reps
                 try {
-                  const allDealsResult = await adapter.listDeals(fetch, sess.ctx, {})
-                  if (allDealsResult.ok && allDealsResult.deals) {
-                    allCrmDeals = allDealsResult.deals.map(d => {
-                      const stageName = labels[d.stage] || d.stage || ''
-                      const isWon = /closed[\s-]*won|won/i.test(stageName)
-                      const isLost = /closed[\s-]*lost|lost/i.test(stageName)
-                      return {
-                        dealId: d.id,
-                        dealName: d.name || d.id,
-                        stage: stageName,
-                        amount: d.amount || 0,
-                        closeDate: d.closeDate || null,
-                        createdAt: d.createdAt || null,
-                        won: isWon,
-                        lost: isLost,
-                        open: !isWon && !isLost
+                  const uniqueEmails = [...new Set(allSessions.map(s => s.userEmail).filter(Boolean))]
+                  const seenDealIds = new Set()
+                  for (const repEmail of uniqueEmails.slice(0, 20)) {
+                    try {
+                      const repSess = await openCrmSession(adapter, fetch, wsDoc.crm.creds, workspaceId, repEmail)
+                      if (!repSess.ok) continue
+                      const repDeals = await adapter.listDeals(fetch, repSess.ctx, repSess.ctx.ownerId || repEmail, 100)
+                      if (repDeals.ok && repDeals.deals) {
+                        for (const d of repDeals.deals) {
+                          if (seenDealIds.has(d.id)) continue
+                          seenDealIds.add(d.id)
+                          const stageName = labels[d.stage] || d.stage || ''
+                          const isWon = /closed[\s-]*won|won/i.test(stageName)
+                          const isLost = /closed[\s-]*lost|lost/i.test(stageName)
+                          allCrmDeals.push({
+                            dealId: d.id,
+                            dealName: d.name || d.id,
+                            stage: stageName,
+                            amount: d.amount || 0,
+                            closeDate: d.closeDate || null,
+                            createdAt: d.createdAt || null,
+                            won: isWon,
+                            lost: isLost,
+                            open: !isWon && !isLost
+                          })
+                        }
                       }
-                    })
+                    } catch { /* skip this rep */ }
                   }
                 } catch (listErr) {
                   console.warn('[analytics/correlation] listDeals failed:', listErr?.message)
@@ -6048,7 +6083,7 @@ if (route === '/boardroom' && method === 'POST') {
             if (!outcome || (!outcome.won && !outcome.lost)) continue
             // Get average dimension score across all sessions for this deal
             const dimScores = deal.sessions
-              .map(s => s.scores?.[dimKey])
+              .map(s => s.dimensions?.[dimKey])
               .filter(v => typeof v === 'number')
             if (dimScores.length === 0) continue
             const avg = dimScores.reduce((a, b) => a + b, 0) / dimScores.length
@@ -6061,7 +6096,7 @@ if (route === '/boardroom' && method === 'POST') {
           const avgLost = lostScores.length > 0
             ? Math.round(lostScores.reduce((a, b) => a + b, 0) / lostScores.length)
             : null
-          const dimLabel = criteria.find(c => c.key === dimKey)?.label || dimKey
+          const dimLabel = criteria.find(c => c.key === dimKey)?.name || dimKey
           dimensionImpact.push({
             dimension: dimKey,
             label: dimLabel,
