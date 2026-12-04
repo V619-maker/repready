@@ -1,5 +1,6 @@
 # REPREADY_CONTEXT.md
 # Single source of truth for RepReady — updated after every sprint task
+# Last updated: December 3, 2026 (Sprint 93 — Structured webhook event system).
 # Last updated: December 4, 2026 (Sprint 95 — Phase 2 Differentiation: CRM deal-outcome feedback loop + practice reminders).
 # PR2 shadow-writes server-owned scoreResults only after the full two-call boardroom pipeline succeeds.
 # PR3 makes a valid supplied scoreResultId authoritative for practice session scoring fields while
