@@ -19,6 +19,7 @@ import { splitTranscriptIntoTurns, validateEvidence } from '@/lib/evidenceValida
 import { applyMarginTestedRule, MARGIN_TESTED_PROMPT } from '@/lib/marginDefense.mjs'
 import { hashTranscript, fingerprintCriteria, SCORING_VERSION, SCORING_MODEL_ID, EVALUATION_SOURCE_PRACTICE } from '@/lib/canonicalEvaluation.mjs'
 import { checkRateLimit, RATE_LIMITS } from '@/lib/rateLimit.mjs'
+import { deleteUserData, exportUserData } from '@/lib/dataRetention.mjs'
 
 // Database connection is now managed by lib/db.mjs with proper timeouts,
 // connection pooling, automatic reconnection, and index management.
@@ -1571,6 +1572,84 @@ Evaluate the sales rep's performance and return JSON with:
       } catch (error) {
         return handleCORS(NextResponse.json(
           { error: "Failed to delete sessions." }, { status: 500 }
+        ))
+      }
+    }
+
+    // ── DPDP / Data-protection endpoints ────────────────────────────────────
+    // Right-to-deletion: DELETE /api/my-data
+    // Deletes ALL personal data for the authenticated user across every collection.
+    // Audit log entries are anonymized (actor → "[deleted]") rather than deleted
+    // so the org's compliance trail stays intact. Admin references (updatedBy etc.)
+    // in org-level docs are also anonymized.
+    if (route === '/my-data' && method === 'DELETE') {
+      try {
+        const authedEmail = await getAuthedEmail()
+        if (!authedEmail) {
+          return handleCORS(NextResponse.json({ error: 'Unauthorized' }, { status: 401 }))
+        }
+
+        // Rate-limit: 1 deletion per hour per user (prevent accidental double-taps)
+        const db = await getDb()
+        const rl = await checkRateLimit(db, {
+          key: authedEmail, endpoint: 'delete-my-data',
+          limit: 1, windowSeconds: 3600,
+        })
+        if (!rl.allowed) {
+          return handleCORS(NextResponse.json(
+            { error: 'Rate limited — deletion already processed recently. Try again later.' },
+            { status: 429 }
+          ))
+        }
+
+        const summary = await deleteUserData(db, authedEmail)
+
+        // Log the deletion event itself (with anonymized actor since we just wiped)
+        await db.collection('auditLogs').insertOne({
+          action: 'user_data_deleted',
+          actor: '[self-deleted]',
+          email: '[deleted]',
+          summary,
+          ts: new Date().toISOString(),
+        })
+
+        return handleCORS(NextResponse.json({ ok: true, summary }))
+      } catch (error) {
+        console.error('Delete user data error:', error)
+        return handleCORS(NextResponse.json(
+          { error: 'Failed to delete user data.' }, { status: 500 }
+        ))
+      }
+    }
+
+    // Data export / portability: GET /api/my-data
+    // Returns a JSON dump of all the authenticated user's personal data.
+    if (route === '/my-data' && method === 'GET') {
+      try {
+        const authedEmail = await getAuthedEmail()
+        if (!authedEmail) {
+          return handleCORS(NextResponse.json({ error: 'Unauthorized' }, { status: 401 }))
+        }
+
+        // Rate-limit: 5 exports per hour per user
+        const db = await getDb()
+        const rl = await checkRateLimit(db, {
+          key: authedEmail, endpoint: 'export-my-data',
+          limit: 5, windowSeconds: 3600,
+        })
+        if (!rl.allowed) {
+          return handleCORS(NextResponse.json(
+            { error: 'Rate limited — too many export requests. Try again later.' },
+            { status: 429 }
+          ))
+        }
+
+        const exportData = await exportUserData(db, authedEmail)
+        return handleCORS(NextResponse.json(exportData))
+      } catch (error) {
+        console.error('Export user data error:', error)
+        return handleCORS(NextResponse.json(
+          { error: 'Failed to export user data.' }, { status: 500 }
         ))
       }
     }
