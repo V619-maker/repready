@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { MongoClient } from 'mongodb'
+import { getDb } from '@/lib/db.mjs'
 import { getCrmAdapter, openCrmSession } from '@/lib/crm.mjs'
 
 // CRM Deal-Outcome Feedback Loop (Phase 2, Item 4)
@@ -22,15 +22,7 @@ import { getCrmAdapter, openCrmSession } from '@/lib/crm.mjs'
 export const dynamic = 'force-dynamic'
 export const maxDuration = 60
 
-let cachedClient = null
-async function getDb() {
-  if (!cachedClient) {
-    const client = new MongoClient(process.env.MONGO_URL)
-    await client.connect()
-    cachedClient = client
-  }
-  return cachedClient.db(process.env.DB_NAME || 'repready')
-}
+// Database connection is now managed by lib/db.mjs
 
 export async function GET(request) {
   // Auth: same CRON_SECRET pattern as the other cron endpoints

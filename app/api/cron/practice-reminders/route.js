@@ -1,9 +1,9 @@
 import { NextResponse } from 'next/server'
-import { MongoClient } from 'mongodb'
 import {
   validateIntegrationUrl, isPrivateOrLocalAddress, signBody,
   formatSlackReminder, formatTeamsReminder, buildReminderPayload,
 } from '@/lib/webhooks.mjs'
+import { getDb } from '@/lib/db.mjs'
 import dns from 'node:dns/promises'
 
 // Scheduled Practice Reminders (Phase 2, Item 5)
@@ -27,15 +27,7 @@ import dns from 'node:dns/promises'
 export const dynamic = 'force-dynamic'
 export const maxDuration = 60
 
-let cachedClient = null
-async function getDb() {
-  if (!cachedClient) {
-    const client = new MongoClient(process.env.MONGO_URL)
-    await client.connect()
-    cachedClient = client
-  }
-  return cachedClient.db(process.env.DB_NAME || 'repready')
-}
+// Database connection is now managed by lib/db.mjs
 
 /** Send a notification to one integration channel. */
 async function sendReminder(kind, url, secret, payload) {

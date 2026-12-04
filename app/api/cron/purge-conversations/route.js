@@ -1,6 +1,10 @@
 import { NextResponse } from 'next/server'
+import { getDb } from '@/lib/db.mjs'
+import { enforceRetention } from '@/lib/dataRetention.mjs'
 
-// DPDP-compliant conversation retention — automated 90-day purge.
+// DPDP-compliant daily maintenance cron — runs two cleanup tasks:
+//   1. ElevenLabs conversation retention — automated 90-day purge
+//   2. MongoDB data retention — purge old sessions, calls, scores, etc.
 //
 // Your /deck consent screen tells every user their ElevenLabs voice
 // conversation data is retained and deleted after 90 days. Nothing in the
@@ -125,18 +129,36 @@ export async function GET(request) {
       }
     }
 
+    // ── Task 2: MongoDB data retention ────────────────────────────────
+    // Purge old sessions, calls, scores, etc. based on retention windows.
+    // This runs regardless of ElevenLabs purge success — they're independent.
+    let mongoRetention = null
+    try {
+      const db = await getDb()
+      // Check if org has custom retention overrides in workspaceSettings
+      const ws = await db.collection('workspaceSettings').findOne({})
+      const overrides = ws?.retention || {}
+      mongoRetention = await enforceRetention(db, overrides)
+    } catch (err) {
+      console.error('[retention] MongoDB retention enforcement failed:', err.message)
+      mongoRetention = { error: err.message }
+    }
+
     return NextResponse.json({
-      mode: isLive ? 'live' : 'dry-run',
-      retentionDays: RETENTION_DAYS,
-      pagesScanned: pageCount,
-      truncated: pageCount >= MAX_PAGES && hasMore,
-      totalConversationsChecked: allConversations.length,
-      eligibleForDeletionCount: eligibleForDeletion.length,
-      eligibleForDeletion: eligibleForDeletion.map((c) => ({
-        conversationId: c.conversation_id || c.id,
-        startTimeUnixSecs: c.start_time_unix_secs || c.created_at_unix_secs || null
-      })),
-      deletionResults: isLive ? deletionResults : 'DRY RUN — nothing deleted. Set ELEVENLABS_RETENTION_LIVE=true once verified.'
+      elevenlabs: {
+        mode: isLive ? 'live' : 'dry-run',
+        retentionDays: RETENTION_DAYS,
+        pagesScanned: pageCount,
+        truncated: pageCount >= MAX_PAGES && hasMore,
+        totalConversationsChecked: allConversations.length,
+        eligibleForDeletionCount: eligibleForDeletion.length,
+        eligibleForDeletion: eligibleForDeletion.map((c) => ({
+          conversationId: c.conversation_id || c.id,
+          startTimeUnixSecs: c.start_time_unix_secs || c.created_at_unix_secs || null
+        })),
+        deletionResults: isLive ? deletionResults : 'DRY RUN — nothing deleted. Set ELEVENLABS_RETENTION_LIVE=true once verified.'
+      },
+      mongoRetention,
     })
   } catch (error) {
     console.error('Retention purge error:', error)
