@@ -20,6 +20,7 @@ import { applyMarginTestedRule, MARGIN_TESTED_PROMPT } from '@/lib/marginDefense
 import { hashTranscript, fingerprintCriteria, SCORING_VERSION, SCORING_MODEL_ID, EVALUATION_SOURCE_PRACTICE } from '@/lib/canonicalEvaluation.mjs'
 import { checkRateLimit, RATE_LIMITS } from '@/lib/rateLimit.mjs'
 import { deleteUserData, exportUserData } from '@/lib/dataRetention.mjs'
+import { getMigrationStatus } from '@/lib/migrations.mjs'
 
 // Database connection is now managed by lib/db.mjs with proper timeouts,
 // connection pooling, automatic reconnection, and index management.
@@ -1651,6 +1652,22 @@ Evaluate the sales rep's performance and return JSON with:
         return handleCORS(NextResponse.json(
           { error: 'Failed to export user data.' }, { status: 500 }
         ))
+      }
+    }
+
+    // Migration status: GET /api/migrations (manager-only)
+    if (route === '/migrations' && method === 'GET') {
+      try {
+        const authedUser = await getAuthedUser()
+        if (!authedUser || authedUser.role !== 'manager') {
+          return handleCORS(NextResponse.json({ error: 'Unauthorized — manager role required' }, { status: 403 }))
+        }
+        const db = await getDb()
+        const status = await getMigrationStatus(db)
+        return handleCORS(NextResponse.json(status))
+      } catch (error) {
+        console.error('Migration status error:', error)
+        return handleCORS(NextResponse.json({ error: 'Failed to get migration status' }, { status: 500 }))
       }
     }
 
