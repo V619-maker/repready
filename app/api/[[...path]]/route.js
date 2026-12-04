@@ -3,7 +3,7 @@ import { NextResponse } from 'next/server'
 import { createGoogleGenerativeAI } from '@ai-sdk/google'
 import { generateObject } from 'ai'
 import { z } from 'zod'
-import { MongoClient } from 'mongodb'
+import { getDb as getDbFromLib } from '@/lib/db.mjs'
 import dns from 'node:dns/promises'
 import { clerkClient } from '@clerk/nextjs/server'
 import { getAuthedEmail, getAuthedUser } from '@/lib/auth'
@@ -20,15 +20,9 @@ import { applyMarginTestedRule, MARGIN_TESTED_PROMPT } from '@/lib/marginDefense
 import { hashTranscript, fingerprintCriteria, SCORING_VERSION, SCORING_MODEL_ID, EVALUATION_SOURCE_PRACTICE } from '@/lib/canonicalEvaluation.mjs'
 import { checkRateLimit, RATE_LIMITS } from '@/lib/rateLimit.mjs'
 
-let cachedClient = null
-async function getDb() {
-  if (!cachedClient) {
-    const client = new MongoClient(process.env.MONGO_URL)
-    await client.connect()
-    cachedClient = client
-  }
-  return cachedClient.db(process.env.DB_NAME || 'repready')
-}
+// Database connection is now managed by lib/db.mjs with proper timeouts,
+// connection pooling, automatic reconnection, and index management.
+const getDb = getDbFromLib
 
 // ── Rate-limit helper ──────────────────────────────────────────────────────
 // Returns null if allowed, or a 429 NextResponse if over limit.

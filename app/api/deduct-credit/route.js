@@ -1,17 +1,12 @@
 import { auth, clerkClient } from '@clerk/nextjs/server';
 import { NextResponse } from 'next/server';
-import { MongoClient } from 'mongodb';
+import { getDb } from '@/lib/db.mjs';
 import { acquireCreditLock, releaseCreditLock } from '../../../lib/creditLock.mjs';
 
-// Same connection settings as the main API route; cached across warm invocations.
-let cachedClient = null;
+// Database connection is now managed by lib/db.mjs
 async function getLockCollection() {
-  if (!cachedClient) {
-    const client = new MongoClient(process.env.MONGO_URL);
-    await client.connect();
-    cachedClient = client;
-  }
-  return cachedClient.db(process.env.DB_NAME || 'repready').collection('creditLocks');
+  const db = await getDb();
+  return db.collection('creditLocks');
 }
 
 export async function POST(req) {
