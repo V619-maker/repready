@@ -19,14 +19,10 @@ import { MongoClient } from 'mongodb'
 
 export const dynamic = 'force-dynamic'
 
-export async function GET(request) {
-  const authHeader = request.headers.get('authorization')
-  if (!process.env.CRON_SECRET || authHeader !== `Bearer ${process.env.CRON_SECRET}`) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-  }
-
+/** Core logic — callable from the dispatcher or standalone. */
+export async function runDbKeepalive() {
   if (!process.env.MONGO_URL) {
-    return NextResponse.json({ ok: false, error: 'MONGO_URL not configured' }, { status: 500 })
+    return { ok: false, error: 'MONGO_URL not configured' }
   }
 
   const client = new MongoClient(process.env.MONGO_URL, { serverSelectionTimeoutMS: 8000 })
@@ -37,15 +33,22 @@ export async function GET(request) {
     await db.command({ ping: 1 })
     // A real read, not just a ping, so Atlas sees genuine data access.
     await db.collection('sessions').findOne({}, { projection: { _id: 1 } })
-    return NextResponse.json({ ok: true, ms: Date.now() - startedAt })
+    return { ok: true, ms: Date.now() - startedAt }
   } catch (error) {
-    // Log the real error server-side (Vercel logs); return only a short label.
     console.error('DB keep-alive failed:', error)
-    return NextResponse.json(
-      { ok: false, error: 'Database unreachable — it may be paused. Resume it in Atlas.', ms: Date.now() - startedAt },
-      { status: 503 }
-    )
+    return { ok: false, error: 'Database unreachable — it may be paused. Resume it in Atlas.', ms: Date.now() - startedAt }
   } finally {
     await client.close().catch(() => {})
   }
+}
+
+export async function GET(request) {
+  const authHeader = request.headers.get('authorization')
+  if (!process.env.CRON_SECRET || authHeader !== `Bearer ${process.env.CRON_SECRET}`) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  }
+
+  const result = await runDbKeepalive()
+  const status = result.ok ? 200 : result.error === 'MONGO_URL not configured' ? 500 : 503
+  return NextResponse.json(result, { status })
 }

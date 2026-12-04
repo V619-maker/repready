@@ -76,13 +76,8 @@ async function sendReminder(kind, url, secret, payload) {
   }
 }
 
-export async function GET(request) {
-  const authHeader = request.headers.get('authorization')
-  const expectedAuth = `Bearer ${process.env.CRON_SECRET}`
-  if (!process.env.CRON_SECRET || authHeader !== expectedAuth) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-  }
-
+/** Core logic — callable from the dispatcher or standalone. */
+export async function runPracticeReminders() {
   try {
     const db = await getDb()
     const now = new Date()
@@ -111,11 +106,12 @@ export async function GET(request) {
       .toArray()
 
     if (!assignments.length) {
-      return NextResponse.json({
+      return {
+        ok: true,
         checked: 0,
         reminded: 0,
         message: 'No assignments need reminders today',
-      })
+      }
     }
 
     // Group assignments by orgId so we can look up workspace integrations once
@@ -220,12 +216,20 @@ export async function GET(request) {
 
     console.log(`[cron/practice-reminders] checked=${results.assignmentsChecked}, sent=${results.remindersSent}`)
 
-    return NextResponse.json(results)
+    return { ok: true, ...results }
   } catch (error) {
     console.error('[cron/practice-reminders] Fatal error:', error)
-    return NextResponse.json(
-      { error: 'practice-reminders failed', detail: String(error) },
-      { status: 500 }
-    )
+    return { ok: false, error: 'practice-reminders failed', detail: String(error) }
   }
+}
+
+export async function GET(request) {
+  const authHeader = request.headers.get('authorization')
+  const expectedAuth = `Bearer ${process.env.CRON_SECRET}`
+  if (!process.env.CRON_SECRET || authHeader !== expectedAuth) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  }
+
+  const result = await runPracticeReminders()
+  return NextResponse.json(result, { status: result.ok ? 200 : 500 })
 }

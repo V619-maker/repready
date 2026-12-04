@@ -39,22 +39,11 @@ export const maxDuration = 60
 const MAX_PAGES = 50          // safety cap: 50 pages × 100 = 5 000 conversations max
 const DELETE_BATCH_SIZE = 10  // parallel deletes per batch
 
-export async function GET(request) {
-  // Vercel Cron sends this header automatically when CRON_SECRET is set
-  // in the project's env vars — this also lets you trigger it manually
-  // for testing with the same secret.
-  const authHeader = request.headers.get('authorization')
-  const expectedAuth = `Bearer ${process.env.CRON_SECRET}`
-  if (!process.env.CRON_SECRET || authHeader !== expectedAuth) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-  }
-
+/** Core logic — callable from the dispatcher or standalone. */
+export async function runPurgeConversations() {
   const apiKey = process.env.ELEVENLABS_API_KEY
   if (!apiKey) {
-    return NextResponse.json(
-      { error: 'ELEVENLABS_API_KEY not configured' },
-      { status: 500 }
-    )
+    return { ok: false, error: 'ELEVENLABS_API_KEY not configured' }
   }
 
   const isLive = process.env.ELEVENLABS_RETENTION_LIVE === 'true'
@@ -80,10 +69,7 @@ export async function GET(request) {
 
       if (!res.ok) {
         const errText = await res.text()
-        return NextResponse.json(
-          { error: 'Failed to list conversations from ElevenLabs', status: res.status, detail: errText },
-          { status: 502 }
-        )
+        return { ok: false, error: 'Failed to list conversations from ElevenLabs', status: res.status, detail: errText }
       }
 
       const data = await res.json()
@@ -125,7 +111,8 @@ export async function GET(request) {
       }
     }
 
-    return NextResponse.json({
+    return {
+      ok: true,
       mode: isLive ? 'live' : 'dry-run',
       retentionDays: RETENTION_DAYS,
       pagesScanned: pageCount,
@@ -137,12 +124,21 @@ export async function GET(request) {
         startTimeUnixSecs: c.start_time_unix_secs || c.created_at_unix_secs || null
       })),
       deletionResults: isLive ? deletionResults : 'DRY RUN — nothing deleted. Set ELEVENLABS_RETENTION_LIVE=true once verified.'
-    })
+    }
   } catch (error) {
     console.error('Retention purge error:', error)
-    return NextResponse.json(
-      { error: 'Retention purge failed', detail: String(error) },
-      { status: 500 }
-    )
+    return { ok: false, error: 'Retention purge failed', detail: String(error) }
   }
+}
+
+export async function GET(request) {
+  const authHeader = request.headers.get('authorization')
+  const expectedAuth = `Bearer ${process.env.CRON_SECRET}`
+  if (!process.env.CRON_SECRET || authHeader !== expectedAuth) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  }
+
+  const result = await runPurgeConversations()
+  const status = result.ok ? 200 : result.status === 502 ? 502 : 500
+  return NextResponse.json(result, { status })
 }
