@@ -3395,7 +3395,7 @@ Evaluate the sales rep's performance and return JSON with:
             return handleCORS(NextResponse.json({ error: `triggerType must be one of: ${validTriggers.join(', ')}` }, { status: 400 }))
           }
           if (body.triggerType === 'skill_below') {
-            const validDims = DEFAULT_CRITERIA.map(c => c.key)
+            const validDims = getCriteriaForOrg(orgId).map(c => c.key)
             if (!validDims.includes(body.triggerDimension)) {
               return handleCORS(NextResponse.json({ error: `triggerDimension must be one of: ${validDims.join(', ')}` }, { status: 400 }))
             }
@@ -3646,20 +3646,20 @@ Evaluate the sales rep's performance and return JSON with:
           const sessions = await db.collection('sessions')
             .find({
               orgId,
-              completedAt: { $gte: new Date(cutoff) },
-              'evaluation.overall': { $exists: true },
+              createdAt: { $gte: new Date(cutoff) },
+              finalScore: { $exists: true },
             })
-            .sort({ completedAt: -1 })
+            .sort({ createdAt: -1 })
             .limit(500)
             .project({
-              repEmail: 1, persona: 1, completedAt: 1, startedAt: 1,
-              'evaluation.overall': 1, 'evaluation.scores': 1,
+              userEmail: 1, persona: 1, createdAt: 1, startedAt: 1,
+              finalScore: 1, dimensions: 1,
             })
             .toArray()
 
           const statements = sessions.map(s => {
-            const durationMs = s.completedAt && s.startedAt
-              ? new Date(s.completedAt).getTime() - new Date(s.startedAt).getTime()
+            const durationMs = s.createdAt && s.startedAt
+              ? new Date(s.createdAt).getTime() - new Date(s.startedAt).getTime()
               : 0
             const durationISO = durationMs > 0
               ? `PT${Math.floor(durationMs / 1000)}S`
@@ -3668,8 +3668,8 @@ Evaluate the sales rep's performance and return JSON with:
             return {
               id: s._id.toString(),
               actor: {
-                mbox: `mailto:${s.repEmail || 'unknown@repready.com'}`,
-                name: s.repEmail || 'Unknown Rep',
+                mbox: `mailto:${s.userEmail || 'unknown@repready.com'}`,
+                name: s.userEmail || 'Unknown Rep',
                 objectType: 'Agent',
               },
               verb: {
@@ -3687,21 +3687,21 @@ Evaluate the sales rep's performance and return JSON with:
               },
               result: {
                 score: {
-                  scaled: (s.evaluation?.overall || 0) / 100,
-                  raw: s.evaluation?.overall || 0,
+                  scaled: (s.finalScore || 0) / 100,
+                  raw: s.finalScore || 0,
                   min: 0,
                   max: 100,
                 },
-                success: (s.evaluation?.overall || 0) >= 70,
+                success: (s.finalScore || 0) >= 70,
                 completion: true,
                 ...(durationISO && { duration: durationISO }),
               },
-              timestamp: s.completedAt ? new Date(s.completedAt).toISOString() : new Date().toISOString(),
+              timestamp: s.createdAt ? new Date(s.createdAt).toISOString() : new Date().toISOString(),
               stored: new Date().toISOString(),
               context: {
                 platform: 'RepReady',
                 extensions: {
-                  'https://repready.com/xapi/scores': s.evaluation?.scores || {},
+                  'https://repready.com/xapi/scores': s.dimensions || {},
                 },
               },
             }
@@ -4569,11 +4569,14 @@ if (route === '/boardroom' && method === 'POST') {
           { error: "Unable to determine organization from account email" }, { status: 400 }
         ))
 
+        const db = await getDb()
+        const rl = await enforceRateLimit(request, db, `analytics:${authedUser.id}`, 'admin')
+        if (rl) return handleCORS(rl)
+
         const url = new URL(request.url)
         const range = parseInt(url.searchParams.get('range') || '90', 10)
         const repEmail = url.searchParams.get('repEmail') || null
 
-        const db = await getDb()
         const criteria = await getCriteriaForOrg(orgId)
         const DIMENSION_KEYS = criteria.map(c => c.key)
 
@@ -4891,11 +4894,13 @@ if (route === '/boardroom' && method === 'POST') {
           { error: "Unable to determine organization from account email" }, { status: 400 }
         ))
 
+        const db = await getDb()
+        const rl = await enforceRateLimit(request, db, `analytics:${authedUser.id}`, 'admin')
+        if (rl) return handleCORS(rl)
+
         const workspaceId = authedUser.workspaceId
         const url = new URL(request.url)
         const range = parseInt(url.searchParams.get('range') || '90', 10)
-
-        const db = await getDb()
 
         // Fetch workspace CRM settings
         const wsDoc = workspaceId ? await db.collection('workspaceSettings').findOne({ _id: workspaceId }) : null
@@ -5239,6 +5244,9 @@ if (route === '/boardroom' && method === 'POST') {
         const repEmailFilter = url.searchParams.get('repEmail') || null
 
         const db = await getDb()
+        const rl = await enforceRateLimit(request, db, `analytics:${authedUser.id}`, 'admin')
+        if (rl) return handleCORS(rl)
+
         const criteria = await getCriteriaForOrg(orgId)
         const DIMENSION_KEYS = criteria.map(c => c.key)
 
@@ -5559,6 +5567,9 @@ if (route === '/boardroom' && method === 'POST') {
         const range = parseInt(url.searchParams.get('range') || '90', 10)
 
         const db = await getDb()
+        const rl = await enforceRateLimit(request, db, `analytics:${authedUser.id}`, 'admin')
+        if (rl) return handleCORS(rl)
+
         const criteria = await getCriteriaForOrg(orgId)
         const DIMENSION_KEYS = criteria.map(c => c.key)
 
@@ -5805,6 +5816,9 @@ if (route === '/boardroom' && method === 'POST') {
         const format = url.searchParams.get('format') || 'json'
 
         const db = await getDb()
+        const rl = await enforceRateLimit(request, db, `analytics:${authedUser.id}`, 'admin')
+        if (rl) return handleCORS(rl)
+
         const criteria = await getCriteriaForOrg(orgId)
         const DIMENSION_KEYS = criteria.map(c => c.key)
 
@@ -6069,7 +6083,7 @@ if (route === '/boardroom' && method === 'POST') {
             if (!outcome || (!outcome.won && !outcome.lost)) continue
             // Get average dimension score across all sessions for this deal
             const dimScores = deal.sessions
-              .map(s => s.scores?.[dimKey])
+              .map(s => s.dimensions?.[dimKey])
               .filter(v => typeof v === 'number')
             if (dimScores.length === 0) continue
             const avg = dimScores.reduce((a, b) => a + b, 0) / dimScores.length
@@ -6082,7 +6096,7 @@ if (route === '/boardroom' && method === 'POST') {
           const avgLost = lostScores.length > 0
             ? Math.round(lostScores.reduce((a, b) => a + b, 0) / lostScores.length)
             : null
-          const dimLabel = criteria.find(c => c.key === dimKey)?.label || dimKey
+          const dimLabel = criteria.find(c => c.key === dimKey)?.name || dimKey
           dimensionImpact.push({
             dimension: dimKey,
             label: dimLabel,
