@@ -19,6 +19,9 @@ import { getCrmAdapter, openCrmSession } from '@/lib/crm.mjs'
 //   curl -X GET "https://repready.site/api/cron/sync-deal-outcomes" \
 //        -H "Authorization: Bearer YOUR_CRON_SECRET"
 
+export const dynamic = 'force-dynamic'
+export const maxDuration = 60
+
 let cachedClient = null
 async function getDb() {
   if (!cachedClient) {

@@ -24,6 +24,9 @@ import dns from 'node:dns/promises'
 //   curl -X GET "https://repready.site/api/cron/practice-reminders" \
 //        -H "Authorization: Bearer YOUR_CRON_SECRET"
 
+export const dynamic = 'force-dynamic'
+export const maxDuration = 60
+
 let cachedClient = null
 async function getDb() {
   if (!cachedClient) {
@@ -40,7 +43,12 @@ async function sendReminder(kind, url, secret, payload) {
   if (!check.ok) return { ok: false, error: 'invalid_url' }
   if (kind === 'webhook') {
     const host = new URL(check.url).hostname
-    const addrs = await dns.lookup(host, { all: true })
+    let addrs
+    try {
+      addrs = await dns.lookup(host, { all: true })
+    } catch {
+      return { ok: false, error: 'dns_failed' }
+    }
     if (!addrs.length || addrs.some((a) => isPrivateOrLocalAddress(a.address))) {
       return { ok: false, error: 'blocked_address' }
     }
