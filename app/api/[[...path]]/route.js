@@ -2136,11 +2136,10 @@ Evaluate the sales rep's performance and return JSON with:
           // Plain text — read directly
           extractedText = await file.text()
         } else if (ext === 'pdf' || file.type === 'application/pdf') {
-          // PDF — extract text with pdf-parse v2 (class-based API)
-          const { PDFParse } = await import('pdf-parse')
+          // PDF — extract text with pdf-parse v1 (default export, no canvas dependency)
+          const pdfParse = (await import('pdf-parse')).default
           const buffer = Buffer.from(await file.arrayBuffer())
-          const parser = new PDFParse({ data: new Uint8Array(buffer) })
-          const parsed = await parser.getText()
+          const parsed = await pdfParse(buffer)
           extractedText = parsed.text
         } else if (ext === 'docx' || file.type === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document') {
           // DOCX — extract text with mammoth
