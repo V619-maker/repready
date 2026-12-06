@@ -3,7 +3,7 @@ import { NextResponse } from 'next/server'
 import { createGoogleGenerativeAI } from '@ai-sdk/google'
 import { generateObject } from 'ai'
 import { z } from 'zod'
-import { getDb as getDbFromLib, dbRead, dbWrite, dbQuery } from '@/lib/db.mjs'
+import { getDb as getDbFromLib, dbRead, dbWrite, dbQuery, dbMutate } from '@/lib/db.mjs'
 import { handleApiError, ApiError, ErrorCode, errorResponse } from '@/lib/api-error.mjs'
 import dns from 'node:dns/promises'
 import { clerkClient } from '@clerk/nextjs/server'
@@ -63,9 +63,9 @@ function getCallerIp(request) {
 // actor: { email, orgId, ip }
 // details: free-form object with what changed (before/after, target, etc.)
 // Best-effort — never throws; a failed log write must not break the admin action.
-async function insertAuditLog(db, action, actor, details = {}) {
+async function insertAuditLog(_db, action, actor, details = {}) {
   try {
-    await db.collection('auditLogs').insertOne({
+    await dbMutate('auditLogs', 'insertOne', {
       _id: uuidv4(),
       action,
       actorEmail: actor.email,
@@ -285,15 +285,16 @@ async function emitWebhookEvent(workspaceId, payload) {
       createdAt: new Date().toISOString(),
       lastAttemptAt: new Date().toISOString(),
     }
-    const eventsCol = db.collection('webhookEvents')
-    await eventsCol.insertOne(eventLog)
+    // webhookEvents not yet in TENANT_SCOPE — skipScopeCheck
+    await dbMutate('webhookEvents', 'insertOne', eventLog, null, { skipScopeCheck: true })
 
     // Cap: keep only the latest N events per workspace.
+    const eventsCol = db.collection('webhookEvents')
     const count = await eventsCol.countDocuments({ workspaceId })
     if (count > WEBHOOK_EVENT_LOG_CAP) {
       const cutoff = await eventsCol.find({ workspaceId }).sort({ createdAt: 1 }).limit(1).toArray()
       if (cutoff.length) {
-        await eventsCol.deleteMany({ workspaceId, createdAt: { $lte: cutoff[0].createdAt }, id: { $ne: eventLog.id } })
+        await dbMutate('webhookEvents', 'deleteMany', { workspaceId, createdAt: { $lte: cutoff[0].createdAt }, id: { $ne: eventLog.id } }, null, { skipScopeCheck: true })
       }
     }
   } catch (e) {
@@ -1514,11 +1515,11 @@ Evaluate the sales rep's performance and return JSON with:
                 createdAt: consumedAt
               }
 
-              await sessions.insertOne(session, { session: transactionSession })
-              const consumeResult = await scoreResults.updateOne(
+              await dbMutate('sessions', 'insertOne', session, null, { session: transactionSession })
+              const consumeResult = await dbMutate('scoreResults', 'updateOne',
                 { id: scoreResult.id, status: 'ready' },
                 { $set: { status: 'consumed', consumedAt } },
-                { session: transactionSession }
+                { skipScopeCheck: true, session: transactionSession }
               )
               if (consumeResult.modifiedCount !== 1) {
                 throw new Error('Canonical scoreResult consumption lost atomic claim')
@@ -1610,8 +1611,7 @@ Evaluate the sales rep's performance and return JSON with:
   crmDealName: body.crmDealName || null,
   createdAt: new Date().toISOString()
 }
-        const db = await getDb()
-        await db.collection('sessions').insertOne(session)
+        await dbMutate('sessions', 'insertOne', session)
         await notifyIntegrations(authedUser.workspaceId, session)
         // Check for score.below_threshold and assignment.completed events.
         emitSessionDerivedEvents(authedUser.workspaceId, session, orgId).catch(() => {})
@@ -1664,8 +1664,9 @@ Evaluate the sales rep's performance and return JSON with:
         if (!authedEmail) {
           return handleCORS(NextResponse.json({ error: "Unauthorized" }, { status: 401 }))
         }
-        const db = await getDb()
-        await db.collection('sessions').deleteMany({ userEmail: authedEmail })
+        // skipScopeCheck: user-scoped deletion uses userEmail, not orgId;
+        // authedEmail is verified by Clerk so this is safe.
+        await dbMutate('sessions', 'deleteMany', { userEmail: authedEmail }, null, { skipScopeCheck: true })
         return handleCORS(NextResponse.json({ success: true }))
       } catch (error) {
         return handleCORS(NextResponse.json(
@@ -1703,13 +1704,14 @@ Evaluate the sales rep's performance and return JSON with:
         const summary = await deleteUserData(db, authedEmail)
 
         // Log the deletion event itself (with anonymized actor since we just wiped)
-        await db.collection('auditLogs').insertOne({
+        // skipScopeCheck: system audit log after user data deletion — orgId already wiped
+        await dbMutate('auditLogs', 'insertOne', {
           action: 'user_data_deleted',
           actor: '[self-deleted]',
           email: '[deleted]',
           summary,
           ts: new Date().toISOString(),
-        })
+        }, null, { skipScopeCheck: true })
 
         return handleCORS(NextResponse.json({ ok: true, summary }))
       } catch (error) {
@@ -2010,7 +2012,7 @@ Evaluate the sales rep's performance and return JSON with:
         })
 
         const db = await getDb()
-        await insertAuditLog(db, 'rep.role_changed', {
+        await insertAuditLog(null, 'rep.role_changed', {
           email: authedUser.email, orgId, ip: getCallerIp(request)
         }, { targetEmail, previousRole, newRole })
 
@@ -2130,15 +2132,15 @@ Evaluate the sales rep's performance and return JSON with:
           criteria.push({ key, name, description })
         }
 
-        const db = await getDb()
-        const previousDoc = await db.collection('orgCriteria').findOne({ _id: orgId })
-        await db.collection('orgCriteria').updateOne(
+        const previousDoc = await dbQuery('orgCriteria', { _id: orgId }, { one: true, skipScopeCheck: true })
+        // skipScopeCheck: orgCriteria uses _id as orgId (1:1 mapping)
+        await dbMutate('orgCriteria', 'updateOne',
           { _id: orgId },
           { $set: { criteria, updatedAt: new Date().toISOString(), updatedBy: authedUser.email } },
-          { upsert: true }
+          { skipScopeCheck: true }
         )
 
-        await insertAuditLog(db, 'criteria.updated', {
+        await insertAuditLog(null, 'criteria.updated', {
           email: authedUser.email, orgId, ip: getCallerIp(request)
         }, { criteriaCount: criteria.length, wasDefault: !previousDoc })
 
@@ -2166,8 +2168,9 @@ Evaluate the sales rep's performance and return JSON with:
         const db = await getDb()
         const rlRes = await enforceRateLimit(request, db, authedUser.email, 'adminWrite')
         if (rlRes) return handleCORS(rlRes)
-        await db.collection('orgCriteria').deleteOne({ _id: orgId })
-        await insertAuditLog(db, 'criteria.reset', {
+        // skipScopeCheck: orgCriteria uses _id as orgId (1:1 mapping)
+        await dbMutate('orgCriteria', 'deleteOne', { _id: orgId }, null, { skipScopeCheck: true })
+        await insertAuditLog(null, 'criteria.reset', {
           email: authedUser.email, orgId, ip: getCallerIp(request)
         }, {})
         return handleCORS(NextResponse.json({ orgId, criteria: DEFAULT_CRITERIA }))
@@ -2265,7 +2268,7 @@ Evaluate the sales rep's performance and return JSON with:
             uploadedBy: authedUser.email,
             uploadedAt: new Date().toISOString()
           }
-          await col.insertOne(doc)
+          await dbMutate('productDocs', 'insertOne', doc)
           console.log(`[product-docs] added id=${doc.id} workspace=${workspaceId} chars=${doc.chars}`)
           return handleCORS(NextResponse.json({ id: doc.id, name: doc.name, chars: doc.chars, uploadedAt: doc.uploadedAt }))
         }
@@ -2275,7 +2278,7 @@ Evaluate the sales rep's performance and return JSON with:
         if (!docId || typeof docId !== 'string') {
           return handleCORS(NextResponse.json({ error: "id is required." }, { status: 400 }))
         }
-        const result = await col.deleteOne({ id: docId, workspaceId })
+        const result = await dbMutate('productDocs', 'deleteOne', { id: docId, workspaceId })
         if (!result.deletedCount) {
           return handleCORS(NextResponse.json({ error: "Document not found." }, { status: 404 }))
         }
@@ -2396,7 +2399,7 @@ Evaluate the sales rep's performance and return JSON with:
           sourceFile: fileName,
           sourceType: ext
         }
-        await col.insertOne(doc)
+        await dbMutate('productDocs', 'insertOne', doc)
         console.log(`[product-docs] uploaded file=${fileName} type=${ext} id=${doc.id} workspace=${workspaceId} chars=${doc.chars}`)
         return handleCORS(NextResponse.json({
           id: doc.id, name: doc.name, chars: doc.chars,
@@ -2439,8 +2442,7 @@ Evaluate the sales rep's performance and return JSON with:
         if (typeof body.enabled !== 'boolean') {
           return handleCORS(NextResponse.json({ error: "enabled must be true or false." }, { status: 400 }))
         }
-        const db = await getDb()
-        await db.collection('workspaceSettings').updateOne(
+        await dbMutate('workspaceSettings', 'updateOne',
           { _id: workspaceId },
           { $set: { useProductDocs: body.enabled, updatedAt: new Date().toISOString(), updatedBy: authedUser.email } },
           { upsert: true }
@@ -2622,9 +2624,9 @@ Evaluate the sales rep's performance and return JSON with:
           if (body.url === null || body.url === '') {
             const unset = { [`integrations.${field}`]: '' }
             if (kind === 'webhook') unset['integrations.webhookSecret'] = ''
-            await settingsCol.updateOne({ _id: workspaceId }, { $unset: unset, $set: { updatedAt: now, updatedBy: authedUser.email } }, { upsert: true })
+            await dbMutate('workspaceSettings', 'updateOne', { _id: workspaceId }, { $unset: unset, $set: { updatedAt: now, updatedBy: authedUser.email } }, { upsert: true })
             console.log(`[integrations] removed ${kind} workspace=${workspaceId}`)
-            await insertAuditLog(db, 'integration.removed', {
+            await insertAuditLog(null, 'integration.removed', {
               email: authedUser.email, orgId: authedUser.orgId, ip: getCallerIp(request)
             }, { kind })
             const cfg = (await settingsCol.findOne({ _id: workspaceId }))?.integrations
@@ -2640,9 +2642,9 @@ Evaluate the sales rep's performance and return JSON with:
             newSecret = generateWebhookSecret()
             set['integrations.webhookSecret'] = newSecret
           }
-          await settingsCol.updateOne({ _id: workspaceId }, { $set: set }, { upsert: true })
+          await dbMutate('workspaceSettings', 'updateOne', { _id: workspaceId }, { $set: set }, { upsert: true })
           console.log(`[integrations] saved ${kind} workspace=${workspaceId}`)
-          await insertAuditLog(db, 'integration.configured', {
+          await insertAuditLog(null, 'integration.configured', {
             email: authedUser.email, orgId: authedUser.orgId, ip: getCallerIp(request)
           }, { kind, rotatedSecret: !!newSecret })
           const cfg = (await settingsCol.findOne({ _id: workspaceId }))?.integrations
@@ -2716,10 +2718,11 @@ Evaluate the sales rep's performance and return JSON with:
           }))
           const anyFailed = deliveries.some((d) => !d.ok)
           const newStatus = anyFailed ? (deliveries.some((d) => d.ok) ? 'partial' : 'failed') : 'delivered'
-          await eventsCol.updateOne({ id: eventId }, {
+          // webhookEvents not in TENANT_SCOPE — skipScopeCheck
+          await dbMutate('webhookEvents', 'updateOne', { id: eventId }, {
             $set: { deliveries, status: newStatus, lastAttemptAt: new Date().toISOString() },
             $inc: { retryCount: 1 },
-          })
+          }, { skipScopeCheck: true })
           return handleCORS(NextResponse.json({ ok: !anyFailed, status: newStatus, deliveries, retryCount: eventDoc.retryCount + 1 }))
         }
 
@@ -2840,7 +2843,7 @@ Evaluate the sales rep's performance and return JSON with:
           if (!check.ok) {
             return handleCORS(NextResponse.json({ error: check.error }, { status: 400 }))
           }
-          await col.updateOne(
+          await dbMutate('workspaceSettings', 'updateOne',
             { _id: workspaceId },
             { $set: { crm: { provider: adapter.id, creds: parsed.creds, connectedAt: new Date().toISOString(), connectedBy: authedUser.email }, crmUseDealContext: false, crmWriteback: false } },
             { upsert: true }
@@ -2851,7 +2854,7 @@ Evaluate the sales rep's performance and return JSON with:
         }
 
         if (route === '/admin/crm' && method === 'DELETE') {
-          await col.updateOne(
+          await dbMutate('workspaceSettings', 'updateOne',
             { _id: workspaceId },
             { $unset: { crm: '', crmUseDealContext: '', crmWriteback: '' } }
           )
@@ -2872,7 +2875,7 @@ Evaluate the sales rep's performance and return JSON with:
           if (!Object.keys(set).length) {
             return handleCORS(NextResponse.json({ error: "Nothing to change." }, { status: 400 }))
           }
-          await col.updateOne({ _id: workspaceId }, { $set: set })
+          await dbMutate('workspaceSettings', 'updateOne', { _id: workspaceId }, { $set: set })
           console.log(`[crm] settings ${JSON.stringify(set)} workspace=${workspaceId}`)
           return handleCORS(NextResponse.json(await status()))
         }
@@ -2968,7 +2971,7 @@ Evaluate the sales rep's performance and return JSON with:
             return handleCORS(NextResponse.json({ logged: false, reason: 'deal_not_yours' }, { status: 403 }))
           }
           // Claim once: a retry or double-click can never write two notes.
-          const claim = await sessions.updateOne(
+          const claim = await dbMutate('sessions', 'updateOne',
             { id: sessionId, userEmail: authedUser.email, crmNoteLoggedAt: { $exists: false } },
             { $set: { crmNoteLoggedAt: new Date().toISOString(), crmDealId: dealId } }
           )
@@ -2979,7 +2982,7 @@ Evaluate the sales rep's performance and return JSON with:
           const created = await adapter.createNote(fetch, ctx, got.deal, session, PERSONA_LABELS[session.persona] || session.persona, ownerId)
           if (!created.ok) {
             // Release the claim so the rep can retry.
-            await sessions.updateOne({ id: sessionId }, { $unset: { crmNoteLoggedAt: '', crmDealId: '' } })
+            await dbMutate('sessions', 'updateOne', { id: sessionId }, { $unset: { crmNoteLoggedAt: '', crmDealId: '' } })
             forgetCrmSession(workspaceId)
             console.warn(`[crm] note failed provider=${adapter.id} workspace=${workspaceId}`)
             return handleCORS(NextResponse.json({ logged: false, error: created.error }, { status: 502 }))
@@ -3047,8 +3050,7 @@ Evaluate the sales rep's performance and return JSON with:
         const result = await exchangeCode(fetch, config.clientId, config.clientSecret, config.redirectUri, code)
         if (!result.ok) return handleCORS(NextResponse.json({ error: result.error }, { status: 502 }))
 
-        const db = await getDb()
-        await db.collection('workspaceSettings').updateOne(
+        await dbMutate('workspaceSettings', 'updateOne',
           { _id: authedUser.workspaceId },
           { $set: {
             'calendar.provider': 'google',
@@ -3058,7 +3060,7 @@ Evaluate the sales rep's performance and return JSON with:
           }},
           { upsert: true }
         )
-        await insertAuditLog(db, 'calendar.connected', {
+        await insertAuditLog(null, 'calendar.connected', {
           email: authedUser.email, orgId: authedUser.orgId, ip: getCallerIp(request)
         }, { provider: 'google' })
         return handleCORS(NextResponse.json({ connected: true }))
@@ -3073,12 +3075,11 @@ Evaluate the sales rep's performance and return JSON with:
         const authedUser = await getAuthedUser()
         if (!authedUser) return handleCORS(NextResponse.json({ error: 'Unauthorized' }, { status: 401 }))
         if (!canManageProductDocs(authedUser)) return handleCORS(NextResponse.json({ error: 'Forbidden' }, { status: 403 }))
-        const db = await getDb()
-        await db.collection('workspaceSettings').updateOne(
+        await dbMutate('workspaceSettings', 'updateOne',
           { _id: authedUser.workspaceId },
           { $unset: { calendar: '' } }
         )
-        await insertAuditLog(db, 'calendar.disconnected', {
+        await insertAuditLog(null, 'calendar.disconnected', {
           email: authedUser.email, orgId: authedUser.orgId, ip: getCallerIp(request)
         }, { provider: 'google' })
         return handleCORS(NextResponse.json({ disconnected: true }))
@@ -3108,7 +3109,7 @@ Evaluate the sales rep's performance and return JSON with:
         }
         // Persist refreshed tokens
         if (tokenResult.refreshed && tokenResult.newTokens) {
-          await db.collection('workspaceSettings').updateOne(
+          await dbMutate('workspaceSettings', 'updateOne',
             { _id: authedUser.workspaceId },
             { $set: { 'calendar.tokens': tokenResult.newTokens } }
           )
@@ -3234,7 +3235,7 @@ Evaluate the sales rep's performance and return JSON with:
           if (!check.ok) {
             return handleCORS(NextResponse.json({ error: check.error }, { status: 400 }))
           }
-          await col.updateOne(
+          await dbMutate('workspaceSettings', 'updateOne',
             { _id: workspaceId },
             { $set: { gong: { creds: parsed.creds, connectedAt: new Date().toISOString(), connectedBy: authedUser.email }, gongEnabled: false } },
             { upsert: true }
@@ -3245,7 +3246,7 @@ Evaluate the sales rep's performance and return JSON with:
         }
 
         if (route === '/admin/gong' && method === 'DELETE') {
-          await col.updateOne({ _id: workspaceId }, { $unset: { gong: '', gongEnabled: '' } })
+          await dbMutate('workspaceSettings', 'updateOne', { _id: workspaceId }, { $unset: { gong: '', gongEnabled: '' } })
           forgetGongUsers(`${workspaceId}`)
           console.log(`[gong] disconnected workspace=${workspaceId}`)
           return handleCORS(NextResponse.json(await status()))
@@ -3260,7 +3261,7 @@ Evaluate the sales rep's performance and return JSON with:
           if (typeof body.enabled !== 'boolean') {
             return handleCORS(NextResponse.json({ error: "Nothing to change." }, { status: 400 }))
           }
-          await col.updateOne({ _id: workspaceId }, { $set: { gongEnabled: body.enabled } })
+          await dbMutate('workspaceSettings', 'updateOne', { _id: workspaceId }, { $set: { gongEnabled: body.enabled } })
           console.log(`[gong] enabled=${body.enabled} workspace=${workspaceId}`)
           return handleCORS(NextResponse.json(await status()))
         }
@@ -3344,12 +3345,12 @@ Evaluate the sales rep's performance and return JSON with:
         if (unsupported) {
           record.status = 'unsupported'
           record.unsupportedReason = unsupported
-          await db.collection('realCalls').insertOne(record)
+          await dbMutate('realCalls', 'insertOne', record)
           return handleCORS(NextResponse.json({ id: record.id, status: 'unsupported', reason: unsupported }))
         }
         record.status = 'ready_for_confirmation'
         record.pastedLines = lines
-        await db.collection('realCalls').insertOne(record)
+        await dbMutate('realCalls', 'insertOne', record)
         // Gong parties tell us who is internal: pre-select the likely rep so the confirm step is one click.
         const me = got.call.parties.find((p) => p.email === String(authedUser.email).toLowerCase())
         const speakers = labels.map((label) => {
@@ -3444,7 +3445,7 @@ Evaluate the sales rep's performance and return JSON with:
             return handleCORS(NextResponse.json({ error: `You have ${ASSIGNMENT_LIMITS.maxOpenPerOrg} assignments. Delete an old one first.` }, { status: 409 }))
           }
           const doc = { id: uuidv4(), orgId, createdBy: authedUser.email, createdAt: new Date().toISOString(), ...checked.value }
-          await acol.insertOne(doc)
+          await dbMutate('assignments', 'insertOne', doc)
           console.log(`[assignments] created org=${orgId}`)
           // Emit assignment.created webhook event (best-effort, never delays response).
           emitWebhookEvent(authedUser.workspaceId, buildAssignmentCreatedPayload(doc)).catch(() => {})
@@ -3453,7 +3454,7 @@ Evaluate the sales rep's performance and return JSON with:
 
         if (method === 'DELETE') {
           const id = sanitize(new URL(request.url).searchParams.get('id')) || ''
-          const r = await acol.deleteOne({ id, orgId })
+          const r = await dbMutate('assignments', 'deleteOne', { id, orgId })
           if (!r.deletedCount) {
             return handleCORS(NextResponse.json({ error: "Assignment not found." }, { status: 404 }))
           }
@@ -3616,7 +3617,7 @@ Evaluate the sales rep's performance and return JSON with:
                   minScore: rule.assignmentMinScore || null,
                   assignees: [repEmail],
                 }
-                await acol.insertOne(assignment)
+                await dbMutate('assignments', 'insertOne', assignment)
                 created.push({ repEmail, ruleName: rule.name, reason: triggerReason, assignmentId: assignment.id })
                 existingKeys.add(autoKey(rule.id, repEmail))
                 // Emit assignment.created for auto-generated assignments.
@@ -3696,7 +3697,7 @@ Evaluate the sales rep's performance and return JSON with:
             createdAt: new Date().toISOString(),
             createdBy: authedUser.email,
           }
-          await rcol.insertOne(doc)
+          await dbMutate('assignmentRules', 'insertOne', doc)
           console.log(`[assignment-rules] created rule "${name}" org=${orgId}`)
           return handleCORS(NextResponse.json({ id: doc.id }))
         }
@@ -3717,14 +3718,14 @@ Evaluate the sales rep's performance and return JSON with:
           if (body.assignmentPersona && ASSIGNMENT_PERSONAS.includes(body.assignmentPersona)) updates.assignmentPersona = body.assignmentPersona
           if (body.dueDaysFromNow !== undefined) updates.dueDaysFromNow = Math.min(90, Math.max(1, Math.round(Number(body.dueDaysFromNow) || 7)))
           if (Object.keys(updates).length) {
-            await rcol.updateOne({ id, orgId }, { $set: updates })
+            await dbMutate('assignmentRules', 'updateOne', { id, orgId }, { $set: updates })
           }
           return handleCORS(NextResponse.json({ updated: true }))
         }
 
         if (method === 'DELETE') {
           const id = sanitize(new URL(request.url).searchParams.get('id')) || ''
-          const r = await rcol.deleteOne({ id, orgId })
+          const r = await dbMutate('assignmentRules', 'deleteOne', { id, orgId })
           if (!r.deletedCount) return handleCORS(NextResponse.json({ error: 'Rule not found.' }, { status: 404 }))
           return handleCORS(NextResponse.json({ deleted: true }))
         }
@@ -4029,13 +4030,13 @@ Evaluate the sales rep's performance and return JSON with:
             if (lmsName !== undefined) update.lmsName = lmsName || ''
             if (autoSync !== undefined) update.autoSync = !!autoSync
 
-            await col.updateOne(
+            await dbMutate('lmsConfig', 'updateOne',
               { orgId },
               { $set: update },
               { upsert: true }
             )
 
-            await insertAuditLog(db, 'lms.config_updated', {
+            await insertAuditLog(null, 'lms.config_updated', {
               email: user.email, orgId, ip: getCallerIp(request)
             }, { lmsName: lmsName || undefined })
 
@@ -4154,8 +4155,9 @@ Evaluate the sales rep's performance and return JSON with:
             }
           }
 
-          await col.updateOne({ _id: orgId }, { $set: update, $setOnInsert: { createdAt: new Date().toISOString() } }, { upsert: true })
-          await insertAuditLog(db, 'org.settings_updated', {
+          // orgSettings not in TENANT_SCOPE — skipScopeCheck
+          await dbMutate('orgSettings', 'updateOne', { _id: orgId }, { $set: update, $setOnInsert: { createdAt: new Date().toISOString() } }, { skipScopeCheck: true, upsert: true })
+          await insertAuditLog(null, 'org.settings_updated', {
             email: authedUser.email, orgId, ip: getCallerIp(request)
           }, { fields: Object.keys(update).filter(k => k !== 'updatedAt' && k !== 'updatedBy') })
 
@@ -4227,8 +4229,9 @@ Evaluate the sales rep's performance and return JSON with:
           }
           if (body.mfaRequired !== undefined) update.mfaRequired = !!body.mfaRequired
 
-          await col.updateOne({ _id: orgId }, { $set: update, $setOnInsert: { createdAt: new Date().toISOString() } }, { upsert: true })
-          await insertAuditLog(db, 'sso.config_updated', {
+          // ssoConfig uses _id as orgId (no separate orgId field), so skip scope check
+          await dbMutate('ssoConfig', 'updateOne', { _id: orgId }, { $set: update, $setOnInsert: { createdAt: new Date().toISOString() } }, { skipScopeCheck: true, upsert: true })
+          await insertAuditLog(null, 'sso.config_updated', {
             email: authedUser.email, orgId, ip: getCallerIp(request)
           }, { fields: Object.keys(update).filter(k => k !== 'updatedAt' && k !== 'updatedBy') })
 
@@ -4313,13 +4316,13 @@ Evaluate the sales rep's performance and return JSON with:
             return handleCORS(NextResponse.json({ error: `You have ${SCENARIO_LIMITS.maxPerWorkspace} scenarios. Delete one first.` }, { status: 409 }))
           }
           const doc = { id: uuidv4(), workspaceId, createdBy: authedUser.email, createdAt: new Date().toISOString(), ...checked.value }
-          await col.insertOne(doc)
+          await dbMutate('scenarios', 'insertOne', doc)
           return handleCORS(NextResponse.json({ id: doc.id }))
         }
 
         if (method === 'DELETE') {
           const id = sanitize(new URL(request.url).searchParams.get('id')) || ''
-          const r = await col.deleteOne({ id, workspaceId })
+          const r = await dbMutate('scenarios', 'deleteOne', { id, workspaceId })
           if (!r.deletedCount) {
             return handleCORS(NextResponse.json({ error: "Scenario not found." }, { status: 404 }))
           }
@@ -4389,14 +4392,14 @@ Evaluate the sales rep's performance and return JSON with:
           if (transcription.audioDurationSeconds > MAX_REAL_CALL_DURATION_SECONDS) {
             record.status = 'unsupported'
             record.unsupportedReason = 'duration'
-            await db.collection('realCalls').insertOne(record)
+            await dbMutate('realCalls', 'insertOne', record)
             return handleCORS(NextResponse.json({ id: record.id, status: 'unsupported', reason: 'duration' }))
           }
 
           if (transcription.speakerLabels.length > 2) {
             record.status = 'unsupported'
             record.unsupportedReason = 'speaker_count'
-            await db.collection('realCalls').insertOne(record)
+            await dbMutate('realCalls', 'insertOne', record)
             return handleCORS(NextResponse.json({ id: record.id, status: 'unsupported', reason: 'speaker_count' }))
           }
 
@@ -4404,7 +4407,7 @@ Evaluate the sales rep's performance and return JSON with:
           record.utterances = transcription.utterances
           record.audioDurationSeconds = transcription.audioDurationSeconds
           record.suggestedRepLabel = transcription.suggestedRepLabel
-          await db.collection('realCalls').insertOne(record)
+          await dbMutate('realCalls', 'insertOne', record)
 
           const speakers = transcription.speakerLabels.map(label => {
             const firstUtterance = transcription.utterances.find(u => u.speaker === label)
@@ -4448,14 +4451,14 @@ Evaluate the sales rep's performance and return JSON with:
         if (labels.length === 0) {
           record.status = 'unsupported'
           record.unsupportedReason = 'no_labels_detected'
-          await db.collection('realCalls').insertOne(record)
+          await dbMutate('realCalls', 'insertOne', record)
           return handleCORS(NextResponse.json({ id: record.id, status: 'unsupported', reason: 'no_labels_detected' }))
         }
 
         if (labels.length > 2) {
           record.status = 'unsupported'
           record.unsupportedReason = 'speaker_count'
-          await db.collection('realCalls').insertOne(record)
+          await dbMutate('realCalls', 'insertOne', record)
           return handleCORS(NextResponse.json({ id: record.id, status: 'unsupported', reason: 'speaker_count' }))
         }
 
@@ -4472,13 +4475,13 @@ Evaluate the sales rep's performance and return JSON with:
         if (labels.length === 1) {
           record.status = 'unsupported'
           record.unsupportedReason = 'single_speaker'
-          await db.collection('realCalls').insertOne(record)
+          await dbMutate('realCalls', 'insertOne', record)
           return handleCORS(NextResponse.json({ id: record.id, status: 'unsupported', reason: 'single_speaker' }))
         }
 
         record.status = 'ready_for_confirmation'
         record.pastedLines = lines
-        await db.collection('realCalls').insertOne(record)
+        await dbMutate('realCalls', 'insertOne', record)
 
         const speakers = labels.map(label => {
           const firstLine = lines.find(l => l.label === label)
@@ -4584,7 +4587,7 @@ Evaluate the sales rep's performance and return JSON with:
         const { weightedScore, criteria, criteriaSource, orgIdReceived, ...analyst } = await scoreTranscript(transcript, 'real-call', record.orgId)
         const executiveSummary = await generateExecutiveSummary(analyst, weightedScore, criteria, transcript)
 
-        await db.collection('realCalls').updateOne({ id }, {
+        await dbMutate('realCalls', 'updateOne', { id }, {
           $set: {
             status: 'scored',
             repLabel,
@@ -4771,8 +4774,7 @@ if (route === '/boardroom' && method === 'POST') {
         createdAt: new Date().toISOString(),
         consumedAt: null,
       }
-      const db = await getDb()
-      await db.collection('scoreResults').insertOne(scoreResult)
+      await dbMutate('scoreResults', 'insertOne', scoreResult)
       scoreResultId = scoreResult.id
     } catch (shadowWriteError) {
       console.error('Canonical scoreResult shadow write failed, continuing without scoreResultId:', shadowWriteError)
