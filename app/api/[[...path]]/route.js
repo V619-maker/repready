@@ -3,7 +3,8 @@ import { NextResponse } from 'next/server'
 import { createGoogleGenerativeAI } from '@ai-sdk/google'
 import { generateObject } from 'ai'
 import { z } from 'zod'
-import { getDb as getDbFromLib } from '@/lib/db.mjs'
+import { getDb as getDbFromLib, dbRead, dbWrite, dbQuery } from '@/lib/db.mjs'
+import { handleApiError, ApiError, ErrorCode, errorResponse } from '@/lib/api-error.mjs'
 import dns from 'node:dns/promises'
 import { clerkClient } from '@clerk/nextjs/server'
 import { getAuthedEmail, getAuthedUser } from '@/lib/auth'
@@ -142,8 +143,7 @@ async function getCriteriaForOrg(orgId) {
     console.log('[getCriteriaForOrg] no orgId received — using DEFAULT_CRITERIA')
     return DEFAULT_CRITERIA
   }
-  const db = await getDb()
-  const doc = await db.collection('orgCriteria').findOne({ _id: orgId })
+  const doc = await dbQuery('orgCriteria', { _id: orgId }, { one: true, label: 'getCriteriaForOrg' })
   if (!doc || !Array.isArray(doc.criteria) || !doc.criteria.length) {
     console.log(`[getCriteriaForOrg] orgId="${orgId}" has no saved criteria doc — using DEFAULT_CRITERIA`)
     return DEFAULT_CRITERIA
@@ -241,8 +241,7 @@ async function sendIntegration(kind, url, secret, payload) {
 async function notifyIntegrations(workspaceId, session) {
   try {
     if (!workspaceId) return
-    const db = await getDb()
-    const cfg = (await db.collection('workspaceSettings').findOne({ _id: workspaceId }))?.integrations
+    const cfg = (await dbQuery('workspaceSettings', { _id: workspaceId }, { one: true, label: 'integrations.findSettings' }))?.integrations
     if (!cfg) return
     const payload = buildSessionPayload(session)
     const jobs = []
@@ -1542,12 +1541,14 @@ Evaluate the sales rep's performance and return JSON with:
         if (!authedEmail) {
           return handleCORS(NextResponse.json({ error: "Unauthorized" }, { status: 401 }))
         }
-        const db = await getDb()
-        const sessions = await db.collection('sessions')
-          .find({ userEmail: authedEmail })
-          .sort({ createdAt: -1 })
-          .limit(50)
-          .maxTimeMS(DEFAULT_QUERY_TIMEOUT_MS).toArray()
+        const sessions = await dbRead(
+          async (db) => db.collection('sessions')
+            .find({ userEmail: authedEmail })
+            .sort({ createdAt: -1 })
+            .limit(50)
+            .maxTimeMS(DEFAULT_QUERY_TIMEOUT_MS).toArray(),
+          'sessions.myList'
+        )
         return handleCORS(NextResponse.json(sessions))
       } catch (error) {
         console.error('Get sessions error:', error)
@@ -1799,7 +1800,10 @@ Evaluate the sales rep's performance and return JSON with:
         const db = await getDb()
         const rlRes = await enforceRateLimit(request, db, authedUser.email, 'adminRead')
         if (rlRes) return handleCORS(rlRes)
-        const sessions = await db.collection('sessions').find({ orgId }).sort({ createdAt: -1 }).limit(20000).maxTimeMS(HEAVY_QUERY_TIMEOUT_MS).toArray()
+        const sessions = await dbRead(
+          async (db) => db.collection('sessions').find({ orgId }).sort({ createdAt: -1 }).limit(20000).maxTimeMS(HEAVY_QUERY_TIMEOUT_MS).toArray(),
+          'sessions.listAll'
+        )
         const reps = groupRepsFromSessions(sessions)
 
         // Batch-resolve each rep's current role from Clerk (publicMetadata is the
@@ -1970,7 +1974,7 @@ Evaluate the sales rep's performance and return JSON with:
         const db = await getDb()
         const rlRes = await enforceRateLimit(request, db, authedUser.email, 'adminRead')
         if (rlRes) return handleCORS(rlRes)
-        const doc = await db.collection('orgCriteria').findOne({ _id: orgId })
+        const doc = await dbQuery('orgCriteria', { _id: orgId }, { one: true, label: 'admin.criteria.get' })
         const isDefault = !doc || !Array.isArray(doc.criteria) || !doc.criteria.length
         return handleCORS(NextResponse.json({
           orgId,
@@ -2119,15 +2123,19 @@ Evaluate the sales rep's performance and return JSON with:
         const col = db.collection('productDocs')
 
         if (method === 'GET') {
-          const docs = await col
-            .find({ workspaceId }, { projection: { _id: 0, id: 1, name: 1, chars: 1, uploadedAt: 1 } })
-            .sort({ uploadedAt: -1 })
-            .maxTimeMS(DEFAULT_QUERY_TIMEOUT_MS).toArray()
+          const docs = await dbRead(
+            async (db) => db.collection('productDocs')
+              .find({ workspaceId }, { projection: { _id: 0, id: 1, name: 1, chars: 1, uploadedAt: 1 } })
+              .sort({ uploadedAt: -1 })
+              .maxTimeMS(DEFAULT_QUERY_TIMEOUT_MS).toArray(),
+            'productDocs.list'
+          )
+          const useInPracticeCalls = (await dbQuery('workspaceSettings', { _id: workspaceId }, { one: true, label: 'productDocs.useFlag' }))?.useProductDocs === true
           return handleCORS(NextResponse.json({
             workspaceKind: authedUser.isPersonalWorkspace ? 'personal' : 'company',
             workspaceLabel: authedUser.isPersonalWorkspace ? 'your private workspace' : workspaceId,
             canManage,
-            useInPracticeCalls: (await db.collection('workspaceSettings').findOne({ _id: workspaceId }))?.useProductDocs === true,
+            useInPracticeCalls,
             limits: LIMITS,
             docs
           }))
@@ -2369,14 +2377,16 @@ Evaluate the sales rep's performance and return JSON with:
         if (!workspaceId) {
           return handleCORS(NextResponse.json({ enabled: false, productContext: NO_PRODUCT_CONTEXT }))
         }
-        const db = await getDb()
-        const settings = await db.collection('workspaceSettings').findOne({ _id: workspaceId })
+        const settings = await dbQuery('workspaceSettings', { _id: workspaceId }, { one: true, label: 'productContext.settings' })
         if (settings?.useProductDocs !== true) {
           return handleCORS(NextResponse.json({ enabled: false, productContext: NO_PRODUCT_CONTEXT }))
         }
-        const docs = await db.collection('productDocs')
-          .find({ workspaceId }, { projection: { _id: 0, name: 1, text: 1, uploadedAt: 1 } })
-          .maxTimeMS(DEFAULT_QUERY_TIMEOUT_MS).toArray()
+        const docs = await dbRead(
+          async (db) => db.collection('productDocs')
+            .find({ workspaceId }, { projection: { _id: 0, name: 1, text: 1, uploadedAt: 1 } })
+            .maxTimeMS(DEFAULT_QUERY_TIMEOUT_MS).toArray(),
+          'productContext.docs'
+        )
         const productContext = buildProductContext(docs)
         return handleCORS(NextResponse.json({ enabled: productContext !== NO_PRODUCT_CONTEXT, productContext }))
       } catch (error) {
@@ -2594,11 +2604,14 @@ Evaluate the sales rep's performance and return JSON with:
         const db = await getDb()
         const rlRes = await enforceRateLimit(request, db, authedUser.email, 'adminRead')
         if (rlRes) return handleCORS(rlRes)
-        const rows = await db.collection('sessions')
-          .find(filter, { projection: { _id: 0 } })
-          .sort({ createdAt: -1 })
-          .limit(5000)
-          .maxTimeMS(DEFAULT_QUERY_TIMEOUT_MS).toArray()
+        const rows = await dbRead(
+          async (db) => db.collection('sessions')
+            .find(filter, { projection: { _id: 0 } })
+            .sort({ createdAt: -1 })
+            .limit(5000)
+            .maxTimeMS(DEFAULT_QUERY_TIMEOUT_MS).toArray(),
+          'sessions.export'
+        )
         const columns = ['createdAt', 'userEmail', 'persona', 'finalScore', 'grade', 'procurementScore', 'enablementScore', 'qualificationStatus', 'hostilityReached', 'verdict']
         const csv = toCsv(rows, columns)
         return handleCORS(new NextResponse(csv, { headers: {
@@ -2644,7 +2657,7 @@ Evaluate the sales rep's performance and return JSON with:
         if (rlRes) return handleCORS(rlRes)
         const col = db.collection('workspaceSettings')
         const status = async () => {
-          const doc = await col.findOne({ _id: workspaceId })
+          const doc = await dbQuery('workspaceSettings', { _id: workspaceId }, { one: true, label: 'crm.status' })
           const adapter = getCrmAdapter(doc?.crm?.provider)
           const connected = !!(adapter && doc?.crm?.creds)
           return {
@@ -2727,8 +2740,7 @@ Evaluate the sales rep's performance and return JSON with:
           return handleCORS(NextResponse.json({ error: "Unauthorized" }, { status: 401 }))
         }
         const workspaceId = authedUser.workspaceId
-        const db = await getDb()
-        const doc = workspaceId ? await db.collection('workspaceSettings').findOne({ _id: workspaceId }) : null
+        const doc = workspaceId ? await dbQuery('workspaceSettings', { _id: workspaceId }, { one: true, label: 'crm.deals.settings' }) : null
         const adapter = getCrmAdapter(doc?.crm?.provider)
         if (!adapter || !doc?.crm?.creds) {
           return handleCORS(NextResponse.json({ enabled: false, deals: [] }))
@@ -2933,8 +2945,7 @@ Evaluate the sales rep's performance and return JSON with:
         if (!config.configured) {
           return handleCORS(NextResponse.json({ connected: false, events: [] }))
         }
-        const db = await getDb()
-        const wsDoc = await db.collection('workspaceSettings').findOne({ _id: authedUser.workspaceId })
+        const wsDoc = await dbQuery('workspaceSettings', { _id: authedUser.workspaceId }, { one: true, label: 'calendar.upcoming.settings' })
         if (!wsDoc?.calendar?.tokens) {
           return handleCORS(NextResponse.json({ connected: false, events: [] }))
         }
@@ -3233,10 +3244,16 @@ Evaluate the sales rep's performance and return JSON with:
 
         if (route === '/assignments/mine') {
           if (sharedOrg) return handleCORS(NextResponse.json({ assignments: [] }))
-          const list = await acol.find({ orgId }).sort({ createdAt: -1 }).limit(ASSIGNMENT_LIMITS.maxOpenPerOrg).maxTimeMS(DEFAULT_QUERY_TIMEOUT_MS).toArray()
-          const mySessions = await db.collection('sessions')
-            .find({ orgId, userEmail: authedUser.email }, { projection: { persona: 1, finalScore: 1, createdAt: 1 } })
-            .maxTimeMS(DEFAULT_QUERY_TIMEOUT_MS).toArray()
+          const list = await dbRead(
+            async (db) => db.collection('assignments').find({ orgId }).sort({ createdAt: -1 }).limit(ASSIGNMENT_LIMITS.maxOpenPerOrg).maxTimeMS(DEFAULT_QUERY_TIMEOUT_MS).toArray(),
+            'assignments.mine.list'
+          )
+          const mySessions = await dbRead(
+            async (db) => db.collection('sessions')
+              .find({ orgId, userEmail: authedUser.email }, { projection: { persona: 1, finalScore: 1, createdAt: 1 } })
+              .maxTimeMS(DEFAULT_QUERY_TIMEOUT_MS).toArray(),
+            'assignments.mine.sessions'
+          )
           return handleCORS(NextResponse.json({ assignments: assignmentsForRep(list, authedUser.email, mySessions) }))
         }
 
