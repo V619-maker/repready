@@ -285,8 +285,7 @@ async function emitWebhookEvent(workspaceId, payload) {
       createdAt: new Date().toISOString(),
       lastAttemptAt: new Date().toISOString(),
     }
-    // webhookEvents not yet in TENANT_SCOPE — skipScopeCheck
-    await dbMutate('webhookEvents', 'insertOne', eventLog, null, { skipScopeCheck: true })
+    await dbMutate('webhookEvents', 'insertOne', eventLog)
 
     // Cap: keep only the latest N events per workspace.
     const eventsCol = db.collection('webhookEvents')
@@ -294,7 +293,7 @@ async function emitWebhookEvent(workspaceId, payload) {
     if (count > WEBHOOK_EVENT_LOG_CAP) {
       const cutoff = await eventsCol.find({ workspaceId }).sort({ createdAt: 1 }).limit(1).toArray()
       if (cutoff.length) {
-        await dbMutate('webhookEvents', 'deleteMany', { workspaceId, createdAt: { $lte: cutoff[0].createdAt }, id: { $ne: eventLog.id } }, null, { skipScopeCheck: true })
+        await dbMutate('webhookEvents', 'deleteMany', { workspaceId, createdAt: { $lte: cutoff[0].createdAt }, id: { $ne: eventLog.id } })
       }
     }
   } catch (e) {
@@ -1519,7 +1518,7 @@ Evaluate the sales rep's performance and return JSON with:
               const consumeResult = await dbMutate('scoreResults', 'updateOne',
                 { id: scoreResult.id, status: 'ready' },
                 { $set: { status: 'consumed', consumedAt } },
-                { skipScopeCheck: true, session: transactionSession }
+                { session: transactionSession }
               )
               if (consumeResult.modifiedCount !== 1) {
                 throw new Error('Canonical scoreResult consumption lost atomic claim')
@@ -1664,9 +1663,8 @@ Evaluate the sales rep's performance and return JSON with:
         if (!authedEmail) {
           return handleCORS(NextResponse.json({ error: "Unauthorized" }, { status: 401 }))
         }
-        // skipScopeCheck: user-scoped deletion uses userEmail, not orgId;
-        // authedEmail is verified by Clerk so this is safe.
-        await dbMutate('sessions', 'deleteMany', { userEmail: authedEmail }, null, { skipScopeCheck: true })
+        // userEmail is in ID_ONLY_BYPASS for sessions; authedEmail verified by Clerk
+        await dbMutate('sessions', 'deleteMany', { userEmail: authedEmail })
         return handleCORS(NextResponse.json({ success: true }))
       } catch (error) {
         return handleCORS(NextResponse.json(
@@ -2132,12 +2130,11 @@ Evaluate the sales rep's performance and return JSON with:
           criteria.push({ key, name, description })
         }
 
-        const previousDoc = await dbQuery('orgCriteria', { _id: orgId }, { one: true, skipScopeCheck: true })
-        // skipScopeCheck: orgCriteria uses _id as orgId (1:1 mapping)
+        const previousDoc = await dbQuery('orgCriteria', { _id: orgId }, { one: true })
+        // orgCriteria scope key is _id — filter { _id: orgId } satisfies it
         await dbMutate('orgCriteria', 'updateOne',
           { _id: orgId },
-          { $set: { criteria, updatedAt: new Date().toISOString(), updatedBy: authedUser.email } },
-          { skipScopeCheck: true }
+          { $set: { criteria, updatedAt: new Date().toISOString(), updatedBy: authedUser.email } }
         )
 
         await insertAuditLog(null, 'criteria.updated', {
@@ -2168,8 +2165,8 @@ Evaluate the sales rep's performance and return JSON with:
         const db = await getDb()
         const rlRes = await enforceRateLimit(request, db, authedUser.email, 'adminWrite')
         if (rlRes) return handleCORS(rlRes)
-        // skipScopeCheck: orgCriteria uses _id as orgId (1:1 mapping)
-        await dbMutate('orgCriteria', 'deleteOne', { _id: orgId }, null, { skipScopeCheck: true })
+        // orgCriteria scope key is _id — filter { _id: orgId } satisfies it
+        await dbMutate('orgCriteria', 'deleteOne', { _id: orgId })
         await insertAuditLog(null, 'criteria.reset', {
           email: authedUser.email, orgId, ip: getCallerIp(request)
         }, {})
@@ -2718,11 +2715,11 @@ Evaluate the sales rep's performance and return JSON with:
           }))
           const anyFailed = deliveries.some((d) => !d.ok)
           const newStatus = anyFailed ? (deliveries.some((d) => d.ok) ? 'partial' : 'failed') : 'delivered'
-          // webhookEvents not in TENANT_SCOPE — skipScopeCheck
+          // webhookEvents ID_ONLY_BYPASS covers { id } filter
           await dbMutate('webhookEvents', 'updateOne', { id: eventId }, {
             $set: { deliveries, status: newStatus, lastAttemptAt: new Date().toISOString() },
             $inc: { retryCount: 1 },
-          }, { skipScopeCheck: true })
+          })
           return handleCORS(NextResponse.json({ ok: !anyFailed, status: newStatus, deliveries, retryCount: eventDoc.retryCount + 1 }))
         }
 
@@ -4155,8 +4152,8 @@ Evaluate the sales rep's performance and return JSON with:
             }
           }
 
-          // orgSettings not in TENANT_SCOPE — skipScopeCheck
-          await dbMutate('orgSettings', 'updateOne', { _id: orgId }, { $set: update, $setOnInsert: { createdAt: new Date().toISOString() } }, { skipScopeCheck: true, upsert: true })
+          // orgSettings scope key is _id — filter { _id: orgId } satisfies it
+          await dbMutate('orgSettings', 'updateOne', { _id: orgId }, { $set: update, $setOnInsert: { createdAt: new Date().toISOString() } }, { upsert: true })
           await insertAuditLog(null, 'org.settings_updated', {
             email: authedUser.email, orgId, ip: getCallerIp(request)
           }, { fields: Object.keys(update).filter(k => k !== 'updatedAt' && k !== 'updatedBy') })
@@ -4229,8 +4226,8 @@ Evaluate the sales rep's performance and return JSON with:
           }
           if (body.mfaRequired !== undefined) update.mfaRequired = !!body.mfaRequired
 
-          // ssoConfig uses _id as orgId (no separate orgId field), so skip scope check
-          await dbMutate('ssoConfig', 'updateOne', { _id: orgId }, { $set: update, $setOnInsert: { createdAt: new Date().toISOString() } }, { skipScopeCheck: true, upsert: true })
+          // ssoConfig scope key is _id — filter { _id: orgId } satisfies it
+          await dbMutate('ssoConfig', 'updateOne', { _id: orgId }, { $set: update, $setOnInsert: { createdAt: new Date().toISOString() } }, { upsert: true })
           await insertAuditLog(null, 'sso.config_updated', {
             email: authedUser.email, orgId, ip: getCallerIp(request)
           }, { fields: Object.keys(update).filter(k => k !== 'updatedAt' && k !== 'updatedBy') })
