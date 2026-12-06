@@ -1633,14 +1633,10 @@ Evaluate the sales rep's performance and return JSON with:
         if (!authedEmail) {
           return handleCORS(NextResponse.json({ error: "Unauthorized" }, { status: 401 }))
         }
-        const sessions = await dbRead(
-          async (db) => db.collection('sessions')
-            .find({ userEmail: authedEmail })
-            .sort({ createdAt: -1 })
-            .limit(50)
-            .maxTimeMS(DEFAULT_QUERY_TIMEOUT_MS).toArray(),
-          'sessions.myList'
-        )
+        const sessions = await dbQuery('sessions', { userEmail: authedEmail }, {
+          sort: { createdAt: -1 }, limit: 50, timeoutMs: DEFAULT_QUERY_TIMEOUT_MS,
+          skipScopeCheck: true, label: 'sessions.myList',
+        })
         return handleCORS(NextResponse.json(sessions))
       } catch (error) {
         console.error('Get sessions error:', error)
@@ -1663,8 +1659,9 @@ Evaluate the sales rep's performance and return JSON with:
         if (!authedEmail) {
           return handleCORS(NextResponse.json({ error: "Unauthorized" }, { status: 401 }))
         }
-        // userEmail is in ID_ONLY_BYPASS for sessions; authedEmail verified by Clerk
-        await dbMutate('sessions', 'deleteMany', { userEmail: authedEmail })
+        // skipScopeCheck: user self-deletion by Clerk-verified email — no orgId available.
+        // userEmail was removed from ID_ONLY_BYPASS.sessions (Sprint 106 pre-encryption).
+        await dbMutate('sessions', 'deleteMany', { userEmail: authedEmail }, null, { skipScopeCheck: true })
         return handleCORS(NextResponse.json({ success: true }))
       } catch (error) {
         return handleCORS(NextResponse.json(
@@ -1893,10 +1890,10 @@ Evaluate the sales rep's performance and return JSON with:
         const db = await getDb()
         const rlRes = await enforceRateLimit(request, db, authedUser.email, 'adminRead')
         if (rlRes) return handleCORS(rlRes)
-        const sessions = await dbRead(
-          async (db) => db.collection('sessions').find({ orgId }).sort({ createdAt: -1 }).limit(20000).maxTimeMS(HEAVY_QUERY_TIMEOUT_MS).toArray(),
-          'sessions.listAll'
-        )
+        const sessions = await dbQuery('sessions', { orgId }, {
+          sort: { createdAt: -1 }, limit: 20000, timeoutMs: HEAVY_QUERY_TIMEOUT_MS,
+          label: 'sessions.listAll',
+        })
         const reps = groupRepsFromSessions(sessions)
 
         // Batch-resolve each rep's current role from Clerk (publicMetadata is the
@@ -2595,7 +2592,6 @@ Evaluate the sales rep's performance and return JSON with:
         const db = await getDb()
         const rlRes = await enforceRateLimit(request, db, authedUser.email, method === 'GET' ? 'adminRead' : 'adminWrite')
         if (rlRes) return handleCORS(rlRes)
-        const settingsCol = db.collection('workspaceSettings')
         const KINDS = { slack: 'slackUrl', teams: 'teamsUrl', webhook: 'webhookUrl' }
         const view = (cfg) => ({
           slack: cfg?.slackUrl ? maskUrl(cfg.slackUrl) : null,
@@ -2604,7 +2600,7 @@ Evaluate the sales rep's performance and return JSON with:
         })
 
         if (route === '/admin/integrations' && method === 'GET') {
-          const cfg = (await settingsCol.findOne({ _id: workspaceId }))?.integrations
+          const cfg = (await dbQuery('workspaceSettings', { _id: workspaceId }, { one: true, label: 'integrations.get' }))?.integrations
           return handleCORS(NextResponse.json({ configured: view(cfg) }))
         }
 
@@ -2615,7 +2611,7 @@ Evaluate the sales rep's performance and return JSON with:
             return handleCORS(NextResponse.json({ error: "Unknown integration." }, { status: 400 }))
           }
           const field = KINDS[kind]
-          const existing = (await settingsCol.findOne({ _id: workspaceId }))?.integrations || {}
+          const existing = (await dbQuery('workspaceSettings', { _id: workspaceId }, { one: true, label: 'integrations.existing' }))?.integrations || {}
           const now = new Date().toISOString()
           // url === null (or empty) removes it.
           if (body.url === null || body.url === '') {
@@ -2626,7 +2622,7 @@ Evaluate the sales rep's performance and return JSON with:
             await insertAuditLog(null, 'integration.removed', {
               email: authedUser.email, orgId: authedUser.orgId, ip: getCallerIp(request)
             }, { kind })
-            const cfg = (await settingsCol.findOne({ _id: workspaceId }))?.integrations
+            const cfg = (await dbQuery('workspaceSettings', { _id: workspaceId }, { one: true, label: 'integrations.afterRemove' }))?.integrations
             return handleCORS(NextResponse.json({ configured: view(cfg) }))
           }
           const check = validateIntegrationUrl(kind, body.url)
@@ -2644,7 +2640,7 @@ Evaluate the sales rep's performance and return JSON with:
           await insertAuditLog(null, 'integration.configured', {
             email: authedUser.email, orgId: authedUser.orgId, ip: getCallerIp(request)
           }, { kind, rotatedSecret: !!newSecret })
-          const cfg = (await settingsCol.findOne({ _id: workspaceId }))?.integrations
+          const cfg = (await dbQuery('workspaceSettings', { _id: workspaceId }, { one: true, label: 'integrations.afterSave' }))?.integrations
           // The signing secret is shown only in this response.
           return handleCORS(NextResponse.json({ configured: view(cfg), newSecret }))
         }
@@ -2655,7 +2651,7 @@ Evaluate the sales rep's performance and return JSON with:
           if (!KINDS[kind]) {
             return handleCORS(NextResponse.json({ error: "Unknown integration." }, { status: 400 }))
           }
-          const cfg = (await settingsCol.findOne({ _id: workspaceId }))?.integrations
+          const cfg = (await dbQuery('workspaceSettings', { _id: workspaceId }, { one: true, label: 'integrations.test' }))?.integrations
           if (!cfg?.[KINDS[kind]]) {
             return handleCORS(NextResponse.json({ error: "Save an address first." }, { status: 400 }))
           }
@@ -2695,7 +2691,7 @@ Evaluate the sales rep's performance and return JSON with:
             return handleCORS(NextResponse.json({ error: "Maximum retries (3) reached for this event." }, { status: 409 }))
           }
           // Re-send to all configured channels using the stored payload.
-          const cfg = (await settingsCol.findOne({ _id: workspaceId }))?.integrations
+          const cfg = (await dbQuery('workspaceSettings', { _id: workspaceId }, { one: true, label: 'integrations.retry' }))?.integrations
           if (!cfg) {
             return handleCORS(NextResponse.json({ error: "No integrations configured." }, { status: 400 }))
           }
@@ -2958,8 +2954,7 @@ Evaluate the sales rep's performance and return JSON with:
           if (!adapter.isValidDealId(dealId) || !sessionId) {
             return handleCORS(NextResponse.json({ error: "dealId and sessionId are required." }, { status: 400 }))
           }
-          const sessions = db.collection('sessions')
-          const session = await sessions.findOne({ id: sessionId, userEmail: authedUser.email })
+          const session = await dbQuery('sessions', { id: sessionId, userEmail: authedUser.email }, { one: true, label: 'sessions.crmLogPractice' })
           if (!session) {
             return handleCORS(NextResponse.json({ error: "Session not found." }, { status: 404 }))
           }
@@ -3162,8 +3157,7 @@ Evaluate the sales rep's performance and return JSON with:
         if (!config.configured) {
           return handleCORS(NextResponse.json({ configured: false, connected: false }))
         }
-        const db = await getDb()
-        const wsDoc = await db.collection('workspaceSettings').findOne({ _id: authedUser.workspaceId })
+        const wsDoc = await dbQuery('workspaceSettings', { _id: authedUser.workspaceId }, { one: true })
         const connected = !!(wsDoc?.calendar?.tokens?.accessToken)
         return handleCORS(NextResponse.json({
           configured: true,
@@ -3207,9 +3201,8 @@ Evaluate the sales rep's performance and return JSON with:
         const db = await getDb()
         const rlRes = await enforceRateLimit(request, db, authedUser.email, method === 'GET' ? 'adminRead' : 'adminWrite')
         if (rlRes) return handleCORS(rlRes)
-        const col = db.collection('workspaceSettings')
         const status = async () => {
-          const doc = await col.findOne({ _id: workspaceId })
+          const doc = await dbQuery('workspaceSettings', { _id: workspaceId }, { one: true, label: 'gong.status' })
           const connected = !!doc?.gong?.creds
           return {
             connected,
@@ -3278,7 +3271,7 @@ Evaluate the sales rep's performance and return JSON with:
         }
         const workspaceId = authedUser.workspaceId
         const db = await getDb()
-        const doc = workspaceId ? await db.collection('workspaceSettings').findOne({ _id: workspaceId }) : null
+        const doc = workspaceId ? await dbQuery('workspaceSettings', { _id: workspaceId }, { one: true, label: 'gong.calls.settings' }) : null
         const creds = doc?.gong?.creds
         if (!creds || doc.gongEnabled !== true) {
           return handleCORS(NextResponse.json({ enabled: false, calls: [] }))
@@ -3417,7 +3410,7 @@ Evaluate the sales rep's performance and return JSON with:
           const list = await acol.find({ orgId }).sort({ createdAt: -1 }).limit(ASSIGNMENT_LIMITS.maxOpenPerOrg).maxTimeMS(DEFAULT_QUERY_TIMEOUT_MS).toArray()
           const earliest = list.length ? list[list.length - 1].createdAt : null
           const sessions = earliest
-            ? await db.collection('sessions').find({ orgId, createdAt: { $gte: earliest } }, { projection: { userEmail: 1, persona: 1, finalScore: 1, createdAt: 1 } }).limit(20000).maxTimeMS(HEAVY_QUERY_TIMEOUT_MS).toArray()
+            ? await dbQuery('sessions', { orgId, createdAt: { $gte: earliest } }, { projection: { userEmail: 1, persona: 1, finalScore: 1, createdAt: 1 }, limit: 20000, timeoutMs: HEAVY_QUERY_TIMEOUT_MS, label: 'assignments.sessions' })
             : []
           const known = await db.collection('sessions').distinct('userEmail', { orgId })
           const byEmail = {}
@@ -4113,10 +4106,8 @@ Evaluate the sales rep's performance and return JSON with:
         const rlRes = await enforceRateLimit(request, db, authedUser.email, method === 'GET' ? 'adminRead' : 'adminWrite')
         if (rlRes) return handleCORS(rlRes)
 
-        const col = db.collection('orgSettings')
-
         if (method === 'GET') {
-          const doc = await col.findOne({ _id: orgId })
+          const doc = await dbQuery('orgSettings', { _id: orgId }, { one: true, label: 'orgSettings.get' })
           return handleCORS(NextResponse.json({
             orgId,
             orgName: doc?.orgName || orgId,
@@ -4158,7 +4149,7 @@ Evaluate the sales rep's performance and return JSON with:
             email: authedUser.email, orgId, ip: getCallerIp(request)
           }, { fields: Object.keys(update).filter(k => k !== 'updatedAt' && k !== 'updatedBy') })
 
-          const doc = await col.findOne({ _id: orgId })
+          const doc = await dbQuery('orgSettings', { _id: orgId }, { one: true, label: 'orgSettings.afterUpdate' })
           return handleCORS(NextResponse.json({
             orgId,
             orgName: doc?.orgName || orgId,
@@ -4189,10 +4180,8 @@ Evaluate the sales rep's performance and return JSON with:
         const rlRes = await enforceRateLimit(request, db, authedUser.email, method === 'GET' ? 'adminRead' : 'adminWrite')
         if (rlRes) return handleCORS(rlRes)
 
-        const col = db.collection('ssoConfig')
-
         if (method === 'GET') {
-          const doc = await col.findOne({ _id: orgId })
+          const doc = await dbQuery('ssoConfig', { _id: orgId }, { one: true, label: 'ssoConfig.get' })
           return handleCORS(NextResponse.json({
             orgId,
             ssoEnabled: doc?.ssoEnabled || false,
@@ -4232,7 +4221,7 @@ Evaluate the sales rep's performance and return JSON with:
             email: authedUser.email, orgId, ip: getCallerIp(request)
           }, { fields: Object.keys(update).filter(k => k !== 'updatedAt' && k !== 'updatedBy') })
 
-          const doc = await col.findOne({ _id: orgId })
+          const doc = await dbQuery('ssoConfig', { _id: orgId }, { one: true, label: 'ssoConfig.afterUpdate' })
           return handleCORS(NextResponse.json({
             orgId,
             ssoEnabled: doc?.ssoEnabled || false,
@@ -4281,13 +4270,13 @@ Evaluate the sales rep's performance and return JSON with:
 
         if (route === '/scenarios/brief') {
           const id = sanitize(new URL(request.url).searchParams.get('id')) || ''
-          const doc = await col.findOne({ id, workspaceId })
+          const doc = await dbQuery('scenarios', { id, workspaceId }, { one: true, label: 'scenarios.brief' })
           // Same answer for "missing" and "someone else's" so ids cannot be probed.
           return handleCORS(NextResponse.json({ brief: doc ? buildScenarioBrief(doc) : NO_SCENARIO, found: !!doc }))
         }
 
         if (method === 'GET') {
-          const docs = await col.find({ workspaceId }).sort({ createdAt: -1 }).limit(SCENARIO_LIMITS.maxPerWorkspace).maxTimeMS(DEFAULT_QUERY_TIMEOUT_MS).toArray()
+          const docs = await dbQuery('scenarios', { workspaceId }, { sort: { createdAt: -1 }, limit: SCENARIO_LIMITS.maxPerWorkspace, timeoutMs: DEFAULT_QUERY_TIMEOUT_MS, label: 'scenarios.list' })
           return handleCORS(NextResponse.json({
             canManage,
             limits: SCENARIO_LIMITS,
@@ -4511,7 +4500,7 @@ Evaluate the sales rep's performance and return JSON with:
         }
 
         const db = await getDb()
-        const record = await db.collection('realCalls').findOne({ id, userEmail: authedUser.email })
+        const record = await dbQuery('realCalls', { id, userEmail: authedUser.email }, { one: true, label: 'realCalls.get' })
         if (!record) {
           return handleCORS(NextResponse.json({ error: "Real call not found." }, { status: 404 }))
         }
@@ -4551,7 +4540,7 @@ Evaluate the sales rep's performance and return JSON with:
         // Scoped to the caller's own email — same ownership-check spirit as
         // GET/DELETE /api/sessions above (never trust a client-supplied
         // email/id pair without also matching it to the authenticated user).
-        const record = await db.collection('realCalls').findOne({ id, userEmail: authedUser.email })
+        const record = await dbQuery('realCalls', { id, userEmail: authedUser.email }, { one: true, label: 'realCalls.score' })
         if (!record) {
           return handleCORS(NextResponse.json({ error: "Real call not found." }, { status: 404 }))
         }
@@ -4611,7 +4600,7 @@ Evaluate the sales rep's performance and return JSON with:
           }
         })
 
-        const scoredRecord = await db.collection('realCalls').findOne({ id })
+        const scoredRecord = await dbQuery('realCalls', { id }, { one: true, label: 'realCalls.confirmSpeaker' })
         return handleCORS(NextResponse.json(scoredRecord))
       } catch (error) {
         console.error('Real-calls confirm-speaker error:', error)
@@ -5167,7 +5156,7 @@ if (route === '/boardroom' && method === 'POST') {
         const range = parseInt(url.searchParams.get('range') || '90', 10)
 
         // Fetch workspace CRM settings
-        const wsDoc = workspaceId ? await db.collection('workspaceSettings').findOne({ _id: workspaceId }) : null
+        const wsDoc = workspaceId ? await dbQuery('workspaceSettings', { _id: workspaceId }, { one: true, label: 'analytics.crm.settings' }) : null
         const adapter = getCrmAdapter(wsDoc?.crm?.provider)
         const hasCrm = !!(adapter && wsDoc?.crm?.creds)
 
@@ -5543,7 +5532,7 @@ if (route === '/boardroom' && method === 'POST') {
         }
 
         // --- CRM deal data (if available) ---
-        const wsDoc = workspaceId ? await db.collection('workspaceSettings').findOne({ _id: workspaceId }) : null
+        const wsDoc = workspaceId ? await dbQuery('workspaceSettings', { _id: workspaceId }, { one: true, label: 'coaching.crm.settings' }) : null
         const adapter = getCrmAdapter(wsDoc?.crm?.provider)
         const hasCrm = !!(adapter && wsDoc?.crm?.creds)
 
@@ -6087,7 +6076,7 @@ if (route === '/boardroom' && method === 'POST') {
         const DIMENSION_KEYS = criteria.map(c => c.key)
 
         // Fetch workspace CRM settings
-        const wsDoc = workspaceId ? await db.collection('workspaceSettings').findOne({ _id: workspaceId }) : null
+        const wsDoc = workspaceId ? await dbQuery('workspaceSettings', { _id: workspaceId }, { one: true, label: 'leaderboard.crm.settings' }) : null
         const adapter = getCrmAdapter(wsDoc?.crm?.provider)
         const hasCrm = !!(adapter && wsDoc?.crm?.creds)
 
