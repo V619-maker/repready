@@ -1,6 +1,10 @@
 import { NextResponse } from 'next/server'
+import { getDb } from '@/lib/db.mjs'
+import { enforceRetention } from '@/lib/dataRetention.mjs'
 
-// DPDP-compliant conversation retention — automated 90-day purge.
+// DPDP-compliant daily maintenance cron — runs two cleanup tasks:
+//   1. ElevenLabs conversation retention — automated 90-day purge
+//   2. MongoDB data retention — purge old sessions, calls, scores, etc.
 //
 // Your /deck consent screen tells every user their ElevenLabs voice
 // conversation data is retained and deleted after 90 days. Nothing in the
@@ -33,6 +37,12 @@ import { NextResponse } from 'next/server'
 const RETENTION_DAYS = 90
 const ELEVENLABS_API_BASE = 'https://api.elevenlabs.io/v1/convai'
 
+export const dynamic = 'force-dynamic'
+export const maxDuration = 60
+
+const MAX_PAGES = 50          // safety cap: 50 pages × 100 = 5 000 conversations max
+const DELETE_BATCH_SIZE = 10  // parallel deletes per batch
+
 export async function GET(request) {
   // Vercel Cron sends this header automatically when CRON_SECRET is set
   // in the project's env vars — this also lets you trigger it manually
@@ -58,12 +68,12 @@ export async function GET(request) {
     const allConversations = []
     let cursor = null
     let hasMore = true
+    let pageCount = 0
 
-    // Paginate through every conversation on the account. If your
-    // ElevenLabs account has agents beyond RepReady's four personas, this
-    // will also see those — narrow with an agent_id filter per request if
-    // that's ever a concern.
-    while (hasMore) {
+    // Paginate through conversations, capped at MAX_PAGES to prevent
+    // runaway loops that could exceed Vercel's function timeout.
+    while (hasMore && pageCount < MAX_PAGES) {
+      pageCount++
       const url = new URL(`${ELEVENLABS_API_BASE}/conversations`)
       url.searchParams.set('page_size', '100')
       if (cursor) url.searchParams.set('cursor', cursor)
@@ -96,30 +106,59 @@ export async function GET(request) {
 
     const deletionResults = []
     if (isLive) {
-      for (const convo of eligibleForDeletion) {
-        const convoId = convo.conversation_id || convo.id
-        try {
-          const delRes = await fetch(`${ELEVENLABS_API_BASE}/conversations/${convoId}`, {
-            method: 'DELETE',
-            headers: { 'xi-api-key': apiKey }
+      // Delete in parallel batches to avoid sequential timeout risk
+      for (let i = 0; i < eligibleForDeletion.length; i += DELETE_BATCH_SIZE) {
+        const batch = eligibleForDeletion.slice(i, i + DELETE_BATCH_SIZE)
+        const batchResults = await Promise.allSettled(
+          batch.map(async (convo) => {
+            const convoId = convo.conversation_id || convo.id
+            try {
+              const delRes = await fetch(`${ELEVENLABS_API_BASE}/conversations/${convoId}`, {
+                method: 'DELETE',
+                headers: { 'xi-api-key': apiKey }
+              })
+              return { conversationId: convoId, deleted: delRes.ok, status: delRes.status }
+            } catch (err) {
+              return { conversationId: convoId, deleted: false, error: String(err) }
+            }
           })
-          deletionResults.push({ conversationId: convoId, deleted: delRes.ok, status: delRes.status })
-        } catch (err) {
-          deletionResults.push({ conversationId: convoId, deleted: false, error: String(err) })
+        )
+        for (const r of batchResults) {
+          deletionResults.push(r.status === 'fulfilled' ? r.value : { deleted: false, error: String(r.reason) })
         }
       }
     }
 
+    // ── Task 2: MongoDB data retention ────────────────────────────────
+    // Purge old sessions, calls, scores, etc. based on retention windows.
+    // This runs regardless of ElevenLabs purge success — they're independent.
+    let mongoRetention = null
+    try {
+      const db = await getDb()
+      // Check if org has custom retention overrides in workspaceSettings
+      const ws = await db.collection('workspaceSettings').findOne({})
+      const overrides = ws?.retention || {}
+      mongoRetention = await enforceRetention(db, overrides)
+    } catch (err) {
+      console.error('[retention] MongoDB retention enforcement failed:', err.message)
+      mongoRetention = { error: err.message }
+    }
+
     return NextResponse.json({
-      mode: isLive ? 'live' : 'dry-run',
-      retentionDays: RETENTION_DAYS,
-      totalConversationsChecked: allConversations.length,
-      eligibleForDeletionCount: eligibleForDeletion.length,
-      eligibleForDeletion: eligibleForDeletion.map((c) => ({
-        conversationId: c.conversation_id || c.id,
-        startTimeUnixSecs: c.start_time_unix_secs || c.created_at_unix_secs || null
-      })),
-      deletionResults: isLive ? deletionResults : 'DRY RUN — nothing deleted. Set ELEVENLABS_RETENTION_LIVE=true once verified.'
+      elevenlabs: {
+        mode: isLive ? 'live' : 'dry-run',
+        retentionDays: RETENTION_DAYS,
+        pagesScanned: pageCount,
+        truncated: pageCount >= MAX_PAGES && hasMore,
+        totalConversationsChecked: allConversations.length,
+        eligibleForDeletionCount: eligibleForDeletion.length,
+        eligibleForDeletion: eligibleForDeletion.map((c) => ({
+          conversationId: c.conversation_id || c.id,
+          startTimeUnixSecs: c.start_time_unix_secs || c.created_at_unix_secs || null
+        })),
+        deletionResults: isLive ? deletionResults : 'DRY RUN — nothing deleted. Set ELEVENLABS_RETENTION_LIVE=true once verified.'
+      },
+      mongoRetention,
     })
   } catch (error) {
     console.error('Retention purge error:', error)

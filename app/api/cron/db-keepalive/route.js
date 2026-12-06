@@ -1,5 +1,8 @@
 import { NextResponse } from 'next/server'
 import { MongoClient } from 'mongodb'
+// Note: db-keepalive intentionally uses its own short-lived connection
+// rather than the shared lib/db.mjs client, so a slow or paused database
+// can only delay this route, never the live user journey.
 
 // Daily keep-alive for the MongoDB Atlas free (M0) cluster.
 //

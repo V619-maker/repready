@@ -3,7 +3,7 @@ import { NextResponse } from 'next/server'
 import { createGoogleGenerativeAI } from '@ai-sdk/google'
 import { generateObject } from 'ai'
 import { z } from 'zod'
-import { MongoClient } from 'mongodb'
+import { getDb as getDbFromLib } from '@/lib/db.mjs'
 import dns from 'node:dns/promises'
 import { clerkClient } from '@clerk/nextjs/server'
 import { getAuthedEmail, getAuthedUser } from '@/lib/auth'
@@ -19,16 +19,13 @@ import { splitTranscriptIntoTurns, validateEvidence } from '@/lib/evidenceValida
 import { applyMarginTestedRule, MARGIN_TESTED_PROMPT } from '@/lib/marginDefense.mjs'
 import { hashTranscript, fingerprintCriteria, SCORING_VERSION, SCORING_MODEL_ID, EVALUATION_SOURCE_PRACTICE } from '@/lib/canonicalEvaluation.mjs'
 import { checkRateLimit, RATE_LIMITS } from '@/lib/rateLimit.mjs'
+import { deleteUserData, exportUserData } from '@/lib/dataRetention.mjs'
+import { getMigrationStatus } from '@/lib/migrations.mjs'
+import { sanitize, sanitizeObject, withTimeout, DEFAULT_QUERY_TIMEOUT_MS, HEAVY_QUERY_TIMEOUT_MS, apiSchemas, validateBody } from '@/lib/sanitize.mjs'
 
-let cachedClient = null
-async function getDb() {
-  if (!cachedClient) {
-    const client = new MongoClient(process.env.MONGO_URL)
-    await client.connect()
-    cachedClient = client
-  }
-  return cachedClient.db(process.env.DB_NAME || 'repready')
-}
+// Database connection is now managed by lib/db.mjs with proper timeouts,
+// connection pooling, automatic reconnection, and index management.
+const getDb = getDbFromLib
 
 // ── Rate-limit helper ──────────────────────────────────────────────────────
 // Returns null if allowed, or a 429 NextResponse if over limit.
@@ -212,7 +209,12 @@ async function sendIntegration(kind, url, secret, payload) {
     // Resolve the name first and refuse private/internal addresses (stored address
     // may have been valid when saved but resolve somewhere internal later).
     const host = new URL(check.url).hostname
-    const addrs = await dns.lookup(host, { all: true })
+    let addrs
+    try {
+      addrs = await dns.lookup(host, { all: true })
+    } catch {
+      return { ok: false, error: 'dns_failed' }
+    }
     if (!addrs.length || addrs.some((a) => isPrivateOrLocalAddress(a.address))) return { ok: false, error: 'blocked_address' }
   }
   let body, headers = { 'Content-Type': 'application/json' }
@@ -918,7 +920,7 @@ async function handleRouteInternal(request, { params }) {
       const rlBlock = await enforceRateLimit(request, rlDb, authedEmail, 'evaluate')
       if (rlBlock) return handleCORS(rlBlock)
 
-      const body = await request.json()
+      const body = sanitizeObject(await request.json())
      const { persona, messages, currentHostility = 40 } = body
 
       if (!persona || !PERSONAS[persona]) {
@@ -1056,7 +1058,7 @@ return handleCORS(NextResponse.json({
       const rlBlock2 = await enforceRateLimit(request, rlDb2, authedEmail, 'evaluate')
       if (rlBlock2) return handleCORS(rlBlock2)
 
-      const body = await request.json()
+      const body = sanitizeObject(await request.json())
       const { persona, messages } = body
 
       if (!persona || !PERSONAS[persona]) {
@@ -1165,7 +1167,7 @@ Evaluate the sales rep's performance and return JSON with:
     // Register user email - POST /api/register
     if (route === '/register' && method === 'POST') {
       try {
-        const body = await request.json()
+        const body = sanitizeObject(await request.json())
         const { email, consent } = body
 
         // Validate email format
@@ -1224,7 +1226,7 @@ Evaluate the sales rep's performance and return JSON with:
     if (route === '/user' && method === 'GET') {
       try {
         const url = new URL(request.url)
-        const email = url.searchParams.get('email')
+        const email = sanitize(url.searchParams.get('email'))
 
         if (!email) {
           return handleCORS(NextResponse.json(
@@ -1271,7 +1273,7 @@ Evaluate the sales rep's performance and return JSON with:
     // Increment session count - POST /api/user/session
     if (route === '/user/session' && method === 'POST') {
       try {
-        const body = await request.json()
+        const body = sanitizeObject(await request.json())
         const { email, currentSessionsUsed } = body
 
         if (!email) {
@@ -1336,7 +1338,7 @@ Evaluate the sales rep's performance and return JSON with:
         const rlBlock5 = await enforceRateLimit(request, rlDb5, getCallerIp(request), 'auth')
         if (rlBlock5) return handleCORS(rlBlock5)
 
-        const body = await request.json()
+        const body = sanitizeObject(await request.json())
         const { email, company, teamSize, message } = body
 
         // Log the request (in production, you might want to send this to an email service)
@@ -1396,7 +1398,9 @@ Evaluate the sales rep's performance and return JSON with:
           { error: "Unable to determine organization from account email" }, { status: 400 }
         ))
 
-        const body = await request.json()
+        const body = sanitizeObject(await request.json())
+        const vErr = validateBody(body, apiSchemas.sessions)
+        if (vErr) return handleCORS(NextResponse.json({ error: vErr }, { status: 400 }))
 
         // Keep the exact transcript string for canonical provenance. Trimming is
         // only an emptiness check; hashTranscript() intentionally treats whitespace
@@ -1636,7 +1640,7 @@ Evaluate the sales rep's performance and return JSON with:
           .find({ userEmail: authedEmail })
           .sort({ createdAt: -1 })
           .limit(50)
-          .toArray()
+          .maxTimeMS(DEFAULT_QUERY_TIMEOUT_MS).toArray()
         return handleCORS(NextResponse.json(sessions))
       } catch (error) {
         console.error('Get sessions error:', error)
@@ -1669,6 +1673,100 @@ Evaluate the sales rep's performance and return JSON with:
       }
     }
 
+    // ── DPDP / Data-protection endpoints ────────────────────────────────────
+    // Right-to-deletion: DELETE /api/my-data
+    // Deletes ALL personal data for the authenticated user across every collection.
+    // Audit log entries are anonymized (actor → "[deleted]") rather than deleted
+    // so the org's compliance trail stays intact. Admin references (updatedBy etc.)
+    // in org-level docs are also anonymized.
+    if (route === '/my-data' && method === 'DELETE') {
+      try {
+        const authedEmail = await getAuthedEmail()
+        if (!authedEmail) {
+          return handleCORS(NextResponse.json({ error: 'Unauthorized' }, { status: 401 }))
+        }
+
+        // Rate-limit: 1 deletion per hour per user (prevent accidental double-taps)
+        const db = await getDb()
+        const rl = await checkRateLimit(db, {
+          key: authedEmail, endpoint: 'delete-my-data',
+          limit: 1, windowSeconds: 3600,
+        })
+        if (!rl.allowed) {
+          return handleCORS(NextResponse.json(
+            { error: 'Rate limited — deletion already processed recently. Try again later.' },
+            { status: 429 }
+          ))
+        }
+
+        const summary = await deleteUserData(db, authedEmail)
+
+        // Log the deletion event itself (with anonymized actor since we just wiped)
+        await db.collection('auditLogs').insertOne({
+          action: 'user_data_deleted',
+          actor: '[self-deleted]',
+          email: '[deleted]',
+          summary,
+          ts: new Date().toISOString(),
+        })
+
+        return handleCORS(NextResponse.json({ ok: true, summary }))
+      } catch (error) {
+        console.error('Delete user data error:', error)
+        return handleCORS(NextResponse.json(
+          { error: 'Failed to delete user data.' }, { status: 500 }
+        ))
+      }
+    }
+
+    // Data export / portability: GET /api/my-data
+    // Returns a JSON dump of all the authenticated user's personal data.
+    if (route === '/my-data' && method === 'GET') {
+      try {
+        const authedEmail = await getAuthedEmail()
+        if (!authedEmail) {
+          return handleCORS(NextResponse.json({ error: 'Unauthorized' }, { status: 401 }))
+        }
+
+        // Rate-limit: 5 exports per hour per user
+        const db = await getDb()
+        const rl = await checkRateLimit(db, {
+          key: authedEmail, endpoint: 'export-my-data',
+          limit: 5, windowSeconds: 3600,
+        })
+        if (!rl.allowed) {
+          return handleCORS(NextResponse.json(
+            { error: 'Rate limited — too many export requests. Try again later.' },
+            { status: 429 }
+          ))
+        }
+
+        const exportData = await exportUserData(db, authedEmail)
+        return handleCORS(NextResponse.json(exportData))
+      } catch (error) {
+        console.error('Export user data error:', error)
+        return handleCORS(NextResponse.json(
+          { error: 'Failed to export user data.' }, { status: 500 }
+        ))
+      }
+    }
+
+    // Migration status: GET /api/migrations (manager-only)
+    if (route === '/migrations' && method === 'GET') {
+      try {
+        const authedUser = await getAuthedUser()
+        if (!authedUser || authedUser.role !== 'manager') {
+          return handleCORS(NextResponse.json({ error: 'Unauthorized — manager role required' }, { status: 403 }))
+        }
+        const db = await getDb()
+        const status = await getMigrationStatus(db)
+        return handleCORS(NextResponse.json(status))
+      } catch (error) {
+        console.error('Migration status error:', error)
+        return handleCORS(NextResponse.json({ error: 'Failed to get migration status' }, { status: 500 }))
+      }
+    }
+
     // Manager dashboard - GET /api/dashboard
     // orgId is always derived from the authenticated user's own email domain — a
     // client-supplied ?orgId= is ignored so no one can view another org's data by
@@ -1694,7 +1792,7 @@ Evaluate the sales rep's performance and return JSON with:
         const sessions = await db.collection('sessions')
           .find(sessionQuery)
           .sort({ createdAt: -1 })
-          .toArray()
+          .maxTimeMS(DEFAULT_QUERY_TIMEOUT_MS).toArray()
 
         // Sourced from the org's actual criteria config (or DEFAULT_CRITERIA if
         // never customized) rather than a hardcoded list, so this always
@@ -1794,7 +1892,7 @@ Evaluate the sales rep's performance and return JSON with:
         const db = await getDb()
         const rlRes = await enforceRateLimit(request, db, authedUser.email, 'adminRead')
         if (rlRes) return handleCORS(rlRes)
-        const sessions = await db.collection('sessions').find({ orgId }).sort({ createdAt: -1 }).limit(20000).toArray()
+        const sessions = await db.collection('sessions').find({ orgId }).sort({ createdAt: -1 }).limit(20000).maxTimeMS(HEAVY_QUERY_TIMEOUT_MS).toArray()
         const reps = groupRepsFromSessions(sessions)
 
         // Batch-resolve each rep's current role from Clerk (publicMetadata is the
@@ -1868,7 +1966,7 @@ Evaluate the sales rep's performance and return JSON with:
         }
         { const rlDb = await getDb(); const rlRes = await enforceRateLimit(request, rlDb, authedUser.email, 'adminWrite'); if (rlRes) return handleCORS(rlRes) }
 
-        const body = await request.json()
+        const body = sanitizeObject(await request.json())
         const targetEmail = typeof body.targetEmail === 'string' ? body.targetEmail.trim() : ''
         const newRole = body.newRole
         if (!targetEmail || (newRole !== 'rep' && newRole !== 'manager')) {
@@ -1999,7 +2097,7 @@ Evaluate the sales rep's performance and return JSON with:
         ))
         { const rlDb = await getDb(); const rlRes = await enforceRateLimit(request, rlDb, authedUser.email, 'adminWrite'); if (rlRes) return handleCORS(rlRes) }
 
-        const body = await request.json()
+        const body = sanitizeObject(await request.json())
         const rawCriteria = Array.isArray(body.criteria) ? body.criteria : []
         if (!rawCriteria.length) {
           return handleCORS(NextResponse.json({ error: "At least one criterion is required." }, { status: 400 }))
@@ -2117,7 +2215,7 @@ Evaluate the sales rep's performance and return JSON with:
           const docs = await col
             .find({ workspaceId }, { projection: { _id: 0, id: 1, name: 1, chars: 1, uploadedAt: 1 } })
             .sort({ uploadedAt: -1 })
-            .toArray()
+            .maxTimeMS(DEFAULT_QUERY_TIMEOUT_MS).toArray()
           return handleCORS(NextResponse.json({
             workspaceKind: authedUser.isPersonalWorkspace ? 'personal' : 'company',
             workspaceLabel: authedUser.isPersonalWorkspace ? 'your private workspace' : workspaceId,
@@ -2137,7 +2235,7 @@ Evaluate the sales rep's performance and return JSON with:
           const rlBlock4 = await enforceRateLimit(request, db, authedUser.userId, 'productDoc')
           if (rlBlock4) return handleCORS(rlBlock4)
 
-          const body = await request.json()
+          const body = sanitizeObject(await request.json())
           const input = validateProductDocInput(body.name, body.text)
           if (!input.ok) {
             return handleCORS(NextResponse.json({ error: input.error }, { status: input.status }))
@@ -2145,7 +2243,7 @@ Evaluate the sales rep's performance and return JSON with:
           const { name, text } = input
           const existing = await col
             .find({ workspaceId }, { projection: { _id: 0, chars: 1 } })
-            .toArray()
+            .maxTimeMS(DEFAULT_QUERY_TIMEOUT_MS).toArray()
           const quota = checkProductDocQuota(existing, text.length)
           if (!quota.ok) {
             return handleCORS(NextResponse.json({ error: quota.error }, { status: quota.status }))
@@ -2165,7 +2263,7 @@ Evaluate the sales rep's performance and return JSON with:
         }
 
         // DELETE ?id=<docId>
-        const docId = new URL(request.url).searchParams.get('id')
+        const docId = sanitize(new URL(request.url).searchParams.get('id'))
         if (!docId || typeof docId !== 'string') {
           return handleCORS(NextResponse.json({ error: "id is required." }, { status: 400 }))
         }
@@ -2204,6 +2302,11 @@ Evaluate the sales rep's performance and return JSON with:
           return handleCORS(NextResponse.json({ error: "Forbidden" }, { status: 403 }))
         }
 
+        // Rate limit file uploads (10 per minute per user)
+        const rlDb = await getDb()
+        const rlBlock = await enforceRateLimit(request, rlDb, authedUser.userId, 'upload')
+        if (rlBlock) return handleCORS(rlBlock)
+
         const formData = await request.formData()
         const file = formData.get('file')
         const docName = formData.get('name')
@@ -2229,11 +2332,10 @@ Evaluate the sales rep's performance and return JSON with:
           // Plain text — read directly
           extractedText = await file.text()
         } else if (ext === 'pdf' || file.type === 'application/pdf') {
-          // PDF — extract text with pdf-parse v2 (class-based API)
-          const { PDFParse } = await import('pdf-parse')
+          // PDF — extract text with pdf-parse v1 (default export, no canvas dependency)
+          const pdfParse = (await import('pdf-parse')).default
           const buffer = Buffer.from(await file.arrayBuffer())
-          const parser = new PDFParse({ data: new Uint8Array(buffer) })
-          const parsed = await parser.getText()
+          const parsed = await pdfParse(buffer)
           extractedText = parsed.text
         } else if (ext === 'docx' || file.type === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document') {
           // DOCX — extract text with mammoth
@@ -2269,7 +2371,7 @@ Evaluate the sales rep's performance and return JSON with:
         const col = db.collection('productDocs')
         const existing = await col
           .find({ workspaceId }, { projection: { _id: 0, chars: 1 } })
-          .toArray()
+          .maxTimeMS(DEFAULT_QUERY_TIMEOUT_MS).toArray()
         const quota = checkProductDocQuota(existing, input.text.length)
         if (!quota.ok) {
           return handleCORS(NextResponse.json({ error: quota.error }, { status: quota.status }))
@@ -2325,7 +2427,7 @@ Evaluate the sales rep's performance and return JSON with:
         if (!canManageProductDocs(authedUser)) {
           return handleCORS(NextResponse.json({ error: "Forbidden" }, { status: 403 }))
         }
-        const body = await request.json()
+        const body = sanitizeObject(await request.json())
         if (typeof body.enabled !== 'boolean') {
           return handleCORS(NextResponse.json({ error: "enabled must be true or false." }, { status: 400 }))
         }
@@ -2367,7 +2469,7 @@ Evaluate the sales rep's performance and return JSON with:
         }
         const docs = await db.collection('productDocs')
           .find({ workspaceId }, { projection: { _id: 0, name: 1, text: 1, uploadedAt: 1 } })
-          .toArray()
+          .maxTimeMS(DEFAULT_QUERY_TIMEOUT_MS).toArray()
         const productContext = buildProductContext(docs)
         return handleCORS(NextResponse.json({ enabled: productContext !== NO_PRODUCT_CONTEXT, productContext }))
       } catch (error) {
@@ -2498,7 +2600,7 @@ Evaluate the sales rep's performance and return JSON with:
         }
 
         if (route === '/admin/integrations' && method === 'POST') {
-          const body = await request.json()
+          const body = sanitizeObject(await request.json())
           const kind = body.kind
           if (!KINDS[kind]) {
             return handleCORS(NextResponse.json({ error: "Unknown integration." }, { status: 400 }))
@@ -2539,7 +2641,7 @@ Evaluate the sales rep's performance and return JSON with:
         }
 
         if (route === '/admin/integrations/test' && method === 'POST') {
-          const body = await request.json()
+          const body = sanitizeObject(await request.json())
           const kind = body.kind
           if (!KINDS[kind]) {
             return handleCORS(NextResponse.json({ error: "Unknown integration." }, { status: 400 }))
@@ -2647,7 +2749,7 @@ Evaluate the sales rep's performance and return JSON with:
           .find(filter, { projection: { _id: 0 } })
           .sort({ createdAt: -1 })
           .limit(5000)
-          .toArray()
+          .maxTimeMS(DEFAULT_QUERY_TIMEOUT_MS).toArray()
         const columns = ['createdAt', 'userEmail', 'persona', 'finalScore', 'grade', 'procurementScore', 'enablementScore', 'qualificationStatus', 'hostilityReached', 'verdict']
         const csv = toCsv(rows, columns)
         return handleCORS(new NextResponse(csv, { headers: {
@@ -2712,7 +2814,7 @@ Evaluate the sales rep's performance and return JSON with:
         }
 
         if (route === '/admin/crm' && method === 'POST') {
-          const body = await request.json()
+          const body = sanitizeObject(await request.json())
           const adapter = getCrmAdapter(body?.provider)
           if (!adapter) {
             return handleCORS(NextResponse.json({ error: "Choose HubSpot, Salesforce or Zoho CRM." }, { status: 400 }))
@@ -2746,7 +2848,7 @@ Evaluate the sales rep's performance and return JSON with:
         }
 
         if (route === '/admin/crm/settings' && method === 'POST') {
-          const body = await request.json()
+          const body = sanitizeObject(await request.json())
           const current = await status()
           if (!current.connected) {
             return handleCORS(NextResponse.json({ error: "Connect your CRM first." }, { status: 400 }))
@@ -2821,7 +2923,7 @@ Evaluate the sales rep's performance and return JSON with:
           if (!ownerId) {
             return handleCORS(NextResponse.json({ enabled: false, dealContext: NO_DEAL_CONTEXT }))
           }
-          const dealId = new URL(request.url).searchParams.get('dealId')
+          const dealId = sanitize(new URL(request.url).searchParams.get('dealId'))
           if (!adapter.isValidDealId(dealId)) {
             return handleCORS(NextResponse.json({ error: "Invalid deal." }, { status: 400 }))
           }
@@ -2838,7 +2940,7 @@ Evaluate the sales rep's performance and return JSON with:
           if (!ownerId) {
             return handleCORS(NextResponse.json({ logged: false, reason: 'not_enabled' }))
           }
-          const body = await request.json()
+          const body = sanitizeObject(await request.json())
           const dealId = body.dealId
           const sessionId = typeof body.sessionId === 'string' ? body.sessionId : ''
           if (!adapter.isValidDealId(dealId) || !sessionId) {
@@ -2913,7 +3015,7 @@ Evaluate the sales rep's performance and return JSON with:
         const config = getCalendarConfig()
         if (!config.configured) return handleCORS(NextResponse.json({ error: 'Google Calendar not configured.' }, { status: 501 }))
 
-        const body = await request.json()
+        const body = sanitizeObject(await request.json())
         const { code, state: stateParam } = body
         if (!code) return handleCORS(NextResponse.json({ error: 'Authorization code required.' }, { status: 400 }))
 
@@ -3112,7 +3214,7 @@ Evaluate the sales rep's performance and return JSON with:
         }
 
         if (route === '/admin/gong' && method === 'POST') {
-          const body = await request.json()
+          const body = sanitizeObject(await request.json())
           const parsed = parseGongCreds(body)
           if (!parsed.ok) {
             return handleCORS(NextResponse.json({ error: parsed.error }, { status: 400 }))
@@ -3139,7 +3241,7 @@ Evaluate the sales rep's performance and return JSON with:
         }
 
         if (route === '/admin/gong/settings' && method === 'POST') {
-          const body = await request.json()
+          const body = sanitizeObject(await request.json())
           const current = await status()
           if (!current.connected) {
             return handleCORS(NextResponse.json({ error: "Connect Gong first." }, { status: 400 }))
@@ -3197,7 +3299,7 @@ Evaluate the sales rep's performance and return JSON with:
         if (!orgId) {
           return handleCORS(NextResponse.json({ error: "Unable to determine organization from account email" }, { status: 400 }))
         }
-        const body = await request.json()
+        const body = sanitizeObject(await request.json())
         const callId = body?.callId
         if (!isValidGongCallId(callId)) {
           return handleCORS(NextResponse.json({ error: "Invalid call." }, { status: 400 }))
@@ -3282,10 +3384,10 @@ Evaluate the sales rep's performance and return JSON with:
 
         if (route === '/assignments/mine') {
           if (sharedOrg) return handleCORS(NextResponse.json({ assignments: [] }))
-          const list = await acol.find({ orgId }).sort({ createdAt: -1 }).limit(ASSIGNMENT_LIMITS.maxOpenPerOrg).toArray()
+          const list = await acol.find({ orgId }).sort({ createdAt: -1 }).limit(ASSIGNMENT_LIMITS.maxOpenPerOrg).maxTimeMS(DEFAULT_QUERY_TIMEOUT_MS).toArray()
           const mySessions = await db.collection('sessions')
             .find({ orgId, userEmail: authedUser.email }, { projection: { persona: 1, finalScore: 1, createdAt: 1 } })
-            .toArray()
+            .maxTimeMS(DEFAULT_QUERY_TIMEOUT_MS).toArray()
           return handleCORS(NextResponse.json({ assignments: assignmentsForRep(list, authedUser.email, mySessions) }))
         }
 
@@ -3297,10 +3399,10 @@ Evaluate the sales rep's performance and return JSON with:
         }
 
         if (method === 'GET') {
-          const list = await acol.find({ orgId }).sort({ createdAt: -1 }).limit(ASSIGNMENT_LIMITS.maxOpenPerOrg).toArray()
+          const list = await acol.find({ orgId }).sort({ createdAt: -1 }).limit(ASSIGNMENT_LIMITS.maxOpenPerOrg).maxTimeMS(DEFAULT_QUERY_TIMEOUT_MS).toArray()
           const earliest = list.length ? list[list.length - 1].createdAt : null
           const sessions = earliest
-            ? await db.collection('sessions').find({ orgId, createdAt: { $gte: earliest } }, { projection: { userEmail: 1, persona: 1, finalScore: 1, createdAt: 1 } }).limit(20000).toArray()
+            ? await db.collection('sessions').find({ orgId, createdAt: { $gte: earliest } }, { projection: { userEmail: 1, persona: 1, finalScore: 1, createdAt: 1 } }).limit(20000).maxTimeMS(HEAVY_QUERY_TIMEOUT_MS).toArray()
             : []
           const known = await db.collection('sessions').distinct('userEmail', { orgId })
           const byEmail = {}
@@ -3316,12 +3418,12 @@ Evaluate the sales rep's performance and return JSON with:
         }
 
         if (method === 'POST') {
-          const body = await request.json()
+          const body = sanitizeObject(await request.json())
           const checked = validateAssignmentInput(body, { orgDomain: orgId })
           if (!checked.ok) {
             return handleCORS(NextResponse.json({ error: checked.error }, { status: 400 }))
           }
-          if ((await acol.countDocuments({ orgId })) >= ASSIGNMENT_LIMITS.maxOpenPerOrg) {
+          if ((await acol.countDocuments({ orgId }, { maxTimeMS: DEFAULT_QUERY_TIMEOUT_MS })) >= ASSIGNMENT_LIMITS.maxOpenPerOrg) {
             return handleCORS(NextResponse.json({ error: `You have ${ASSIGNMENT_LIMITS.maxOpenPerOrg} assignments. Delete an old one first.` }, { status: 409 }))
           }
           const doc = { id: uuidv4(), orgId, createdBy: authedUser.email, createdAt: new Date().toISOString(), ...checked.value }
@@ -3333,7 +3435,7 @@ Evaluate the sales rep's performance and return JSON with:
         }
 
         if (method === 'DELETE') {
-          const id = new URL(request.url).searchParams.get('id') || ''
+          const id = sanitize(new URL(request.url).searchParams.get('id')) || ''
           const r = await acol.deleteOne({ id, orgId })
           if (!r.deletedCount) {
             return handleCORS(NextResponse.json({ error: "Assignment not found." }, { status: 404 }))
@@ -3375,15 +3477,15 @@ Evaluate the sales rep's performance and return JSON with:
 
         // ---- Evaluate rules: run all active rules and create assignments ----
         if (route === '/admin/assignment-rules/evaluate' && method === 'POST') {
-          const rules = await rcol.find({ orgId, enabled: true }).toArray()
+          const rules = await rcol.find({ orgId, enabled: true }).maxTimeMS(DEFAULT_QUERY_TIMEOUT_MS).toArray()
           if (!rules.length) return handleCORS(NextResponse.json({ created: 0, evaluated: 0, details: [] }))
 
           const now = Date.now()
           const range = 90 // evaluate last 90 days of sessions
           const cutoff = new Date(now - range * 86400000).toISOString()
           const sessions = await db.collection('sessions')
-            .find({ orgId, createdAt: { $gte: cutoff } }, { projection: { userEmail: 1, persona: 1, finalScore: 1, scores: 1, createdAt: 1 } })
-            .limit(50000).toArray()
+            .find({ orgId, createdAt: { $gte: cutoff } }, { projection: { userEmail: 1, persona: 1, finalScore: 1, dimensions: 1, createdAt: 1 } })
+            .limit(50000).maxTimeMS(HEAVY_QUERY_TIMEOUT_MS).toArray()
 
           const knownReps = [...new Set(sessions.map(s => String(s.userEmail || '').toLowerCase()).filter(Boolean))]
           const byEmail = {}
@@ -3394,14 +3496,15 @@ Evaluate the sales rep's performance and return JSON with:
 
           // Existing auto-assignments still open (to avoid duplicates)
           const acol = db.collection('assignments')
-          const existingAuto = await acol.find({ orgId, autoRuleId: { $exists: true } }).toArray()
+          const existingAuto = await acol.find({ orgId, autoRuleId: { $exists: true } }).maxTimeMS(DEFAULT_QUERY_TIMEOUT_MS).toArray()
           const autoKey = (ruleId, repEmail) => `${ruleId}::${repEmail}`
           const existingKeys = new Set(existingAuto.map(a => {
             const targets = a.assignees?.length ? a.assignees : knownReps
             return targets.map(t => autoKey(a.autoRuleId, t))
           }).flat())
 
-          const DIMENSION_KEYS = DEFAULT_CRITERIA.map(c => c.key)
+          const orgCriteria = getCriteriaForOrg(orgId)
+          const DIMENSION_KEYS = orgCriteria.map(c => c.key)
           const created = []
 
           for (const rule of rules) {
@@ -3423,13 +3526,13 @@ Evaluate the sales rep's performance and return JSON with:
                 const dim = rule.triggerDimension
                 if (dim && DIMENSION_KEYS.includes(dim)) {
                   const scores = repSessions
-                    .map(s => s.scores?.[dim])
+                    .map(s => s.dimensions?.[dim])
                     .filter(v => typeof v === 'number')
                   if (scores.length >= 2) {
                     const avg = Math.round(scores.reduce((a, b) => a + b, 0) / scores.length)
                     if (avg < (rule.triggerThreshold || 60)) {
                       shouldTrigger = true
-                      const dimName = DEFAULT_CRITERIA.find(c => c.key === dim)?.name || dim
+                      const dimName = orgCriteria.find(c => c.key === dim)?.name || dim
                       triggerReason = `${dimName} avg is ${avg} (below ${rule.triggerThreshold || 60})`
                     }
                   }
@@ -3511,12 +3614,12 @@ Evaluate the sales rep's performance and return JSON with:
 
         // ---- CRUD for rules ----
         if (method === 'GET') {
-          const rules = await rcol.find({ orgId }).sort({ createdAt: -1 }).limit(50).toArray()
+          const rules = await rcol.find({ orgId }).sort({ createdAt: -1 }).limit(50).maxTimeMS(DEFAULT_QUERY_TIMEOUT_MS).toArray()
           // Count how many auto-assignments each rule has generated
           const acol = db.collection('assignments')
           const enriched = []
           for (const r of rules) {
-            const autoCount = await acol.countDocuments({ orgId, autoRuleId: r.id })
+            const autoCount = await acol.countDocuments({ orgId, autoRuleId: r.id }, { maxTimeMS: DEFAULT_QUERY_TIMEOUT_MS })
             enriched.push({
               id: r.id, name: r.name, enabled: r.enabled,
               triggerType: r.triggerType, triggerDimension: r.triggerDimension, triggerThreshold: r.triggerThreshold,
@@ -3532,7 +3635,7 @@ Evaluate the sales rep's performance and return JSON with:
         }
 
         if (method === 'POST') {
-          const body = await request.json()
+          const body = sanitizeObject(await request.json())
           const name = String(body.name || '').trim().slice(0, 100)
           if (!name) return handleCORS(NextResponse.json({ error: 'Rule needs a name.' }, { status: 400 }))
           const validTriggers = ['skill_below', 'overall_below', 'inactivity', 'regression']
@@ -3540,7 +3643,7 @@ Evaluate the sales rep's performance and return JSON with:
             return handleCORS(NextResponse.json({ error: `triggerType must be one of: ${validTriggers.join(', ')}` }, { status: 400 }))
           }
           if (body.triggerType === 'skill_below') {
-            const validDims = DEFAULT_CRITERIA.map(c => c.key)
+            const validDims = getCriteriaForOrg(orgId).map(c => c.key)
             if (!validDims.includes(body.triggerDimension)) {
               return handleCORS(NextResponse.json({ error: `triggerDimension must be one of: ${validDims.join(', ')}` }, { status: 400 }))
             }
@@ -3552,7 +3655,7 @@ Evaluate the sales rep's performance and return JSON with:
           if (!ASSIGNMENT_PERSONAS.includes(body.assignmentPersona)) {
             return handleCORS(NextResponse.json({ error: 'Choose a valid buyer persona.' }, { status: 400 }))
           }
-          const count = await rcol.countDocuments({ orgId })
+          const count = await rcol.countDocuments({ orgId }, { maxTimeMS: DEFAULT_QUERY_TIMEOUT_MS })
           if (count >= 20) return handleCORS(NextResponse.json({ error: 'Max 20 rules per org.' }, { status: 409 }))
 
           const targetReps = Array.isArray(body.targetReps)
@@ -3582,8 +3685,8 @@ Evaluate the sales rep's performance and return JSON with:
         }
 
         if (method === 'PUT') {
-          const body = await request.json()
-          const id = body.id || new URL(request.url).searchParams.get('id')
+          const body = sanitizeObject(await request.json())
+          const id = body.id || sanitize(new URL(request.url).searchParams.get('id'))
           if (!id) return handleCORS(NextResponse.json({ error: 'Rule id required.' }, { status: 400 }))
           const existing = await rcol.findOne({ id, orgId })
           if (!existing) return handleCORS(NextResponse.json({ error: 'Rule not found.' }, { status: 404 }))
@@ -3603,7 +3706,7 @@ Evaluate the sales rep's performance and return JSON with:
         }
 
         if (method === 'DELETE') {
-          const id = new URL(request.url).searchParams.get('id') || ''
+          const id = sanitize(new URL(request.url).searchParams.get('id')) || ''
           const r = await rcol.deleteOne({ id, orgId })
           if (!r.deletedCount) return handleCORS(NextResponse.json({ error: 'Rule not found.' }, { status: 404 }))
           return handleCORS(NextResponse.json({ deleted: true }))
@@ -3626,13 +3729,12 @@ Evaluate the sales rep's performance and return JSON with:
         if (!user) return handleCORS(NextResponse.json({ error: 'Auth required' }, { status: 401 }))
         const orgId = user.orgId || user.publicMetadata?.orgId
         if (!orgId) return handleCORS(NextResponse.json({ error: 'Org required' }, { status: 403 }))
-        const role = user.publicMetadata?.role
-        if (role !== 'manager' && role !== 'admin') {
+        if (user.role !== 'manager' && user.role !== 'admin') {
           return handleCORS(NextResponse.json({ error: 'Manager role required' }, { status: 403 }))
         }
-        const rl = checkRateLimit(`lms:${user.id}`, RATE_LIMITS.admin)
-        if (!rl.ok) return handleCORS(NextResponse.json({ error: 'Rate limit exceeded' }, { status: 429 }))
         const db = await getDb()
+        const rl = await enforceRateLimit(request, db, `lms:${user.id}`, 'admin')
+        if (rl) return handleCORS(rl)
 
         // ----- SCORM 1.2 package download -----
         if (route === '/admin/lms/scorm-package' && method === 'GET') {
@@ -3641,11 +3743,11 @@ Evaluate the sales rep's performance and return JSON with:
 
           // Fetch org sessions for the package metadata
           const sessions = await db.collection('sessions')
-            .find({ orgId, 'evaluation.overall': { $exists: true } })
-            .sort({ completedAt: -1 })
+            .find({ orgId, finalScore: { $exists: true } })
+            .sort({ createdAt: -1 })
             .limit(100)
-            .project({ persona: 1, 'evaluation.overall': 1, completedAt: 1, repEmail: 1 })
-            .toArray()
+            .project({ persona: 1, finalScore: 1, dimensions: 1, createdAt: 1, userEmail: 1 })
+            .maxTimeMS(DEFAULT_QUERY_TIMEOUT_MS).toArray()
 
           const orgName = orgId.replace(/[^a-zA-Z0-9]/g, '_')
           const packageId = `repready_${orgName}_${Date.now()}`
@@ -3712,20 +3814,20 @@ Evaluate the sales rep's performance and return JSON with:
       </div>
       <div class="stat-card">
         <div class="stat-label">Avg Score</div>
-        <div class="stat-value" id="avgScore">${sessions.length ? Math.round(sessions.reduce((s, x) => s + (x.evaluation?.overall || 0), 0) / sessions.length) : 0}%</div>
+        <div class="stat-value" id="avgScore">${sessions.length ? Math.round(sessions.reduce((s, x) => s + (x.finalScore || 0), 0) / sessions.length) : 0}%</div>
       </div>
       <div class="stat-card">
         <div class="stat-label">Reps Practiced</div>
-        <div class="stat-value">${new Set(sessions.map(s => s.repEmail)).size}</div>
+        <div class="stat-value">${new Set(sessions.map(s => s.userEmail)).size}</div>
       </div>
     </div>
     <div class="session-list">
       <h2 style="color:#ffd700;font-size:14px;letter-spacing:0.1em;">RECENT SESSIONS</h2>
       ${sessions.slice(0, 20).map(s => {
-        const score = s.evaluation?.overall || 0
+        const score = s.finalScore || 0
         const cls = score >= 80 ? 'high' : score >= 60 ? 'mid' : 'low'
-        const date = s.completedAt ? new Date(s.completedAt).toLocaleDateString() : 'N/A'
-        return `<div class="session-row"><span>${s.repEmail || 'Unknown'} — ${s.persona || 'practice'}</span><span class="score ${cls}">${score}%</span><span style="color:#666;font-size:12px;">${date}</span></div>`
+        const date = s.createdAt ? new Date(s.createdAt).toLocaleDateString() : 'N/A'
+        return `<div class="session-row"><span>${s.userEmail || 'Unknown'} — ${s.persona || 'practice'}</span><span class="score ${cls}">${score}%</span><span style="color:#666;font-size:12px;">${date}</span></div>`
       }).join('\n      ')}
     </div>
     <button class="btn" onclick="completeSCO()">Mark Complete</button>
@@ -3748,7 +3850,7 @@ Evaluate the sales rep's performance and return JSON with:
       if (API) {
         API.LMSInitialize('');
         API.LMSSetValue('cmi.core.lesson_status', 'incomplete');
-        API.LMSSetValue('cmi.core.score.raw', '${sessions.length ? Math.round(sessions.reduce((s, x) => s + (x.evaluation?.overall || 0), 0) / sessions.length) : 0}');
+        API.LMSSetValue('cmi.core.score.raw', '${sessions.length ? Math.round(sessions.reduce((s, x) => s + (x.finalScore || 0), 0) / sessions.length) : 0}');
         API.LMSSetValue('cmi.core.score.min', '0');
         API.LMSSetValue('cmi.core.score.max', '100');
         API.LMSCommit('');
@@ -3792,20 +3894,20 @@ Evaluate the sales rep's performance and return JSON with:
           const sessions = await db.collection('sessions')
             .find({
               orgId,
-              completedAt: { $gte: new Date(cutoff) },
-              'evaluation.overall': { $exists: true },
+              createdAt: { $gte: new Date(cutoff) },
+              finalScore: { $exists: true },
             })
-            .sort({ completedAt: -1 })
+            .sort({ createdAt: -1 })
             .limit(500)
             .project({
-              repEmail: 1, persona: 1, completedAt: 1, startedAt: 1,
-              'evaluation.overall': 1, 'evaluation.scores': 1,
+              userEmail: 1, persona: 1, createdAt: 1, startedAt: 1,
+              finalScore: 1, dimensions: 1,
             })
-            .toArray()
+            .maxTimeMS(DEFAULT_QUERY_TIMEOUT_MS).toArray()
 
           const statements = sessions.map(s => {
-            const durationMs = s.completedAt && s.startedAt
-              ? new Date(s.completedAt).getTime() - new Date(s.startedAt).getTime()
+            const durationMs = s.createdAt && s.startedAt
+              ? new Date(s.createdAt).getTime() - new Date(s.startedAt).getTime()
               : 0
             const durationISO = durationMs > 0
               ? `PT${Math.floor(durationMs / 1000)}S`
@@ -3814,8 +3916,8 @@ Evaluate the sales rep's performance and return JSON with:
             return {
               id: s._id.toString(),
               actor: {
-                mbox: `mailto:${s.repEmail || 'unknown@repready.com'}`,
-                name: s.repEmail || 'Unknown Rep',
+                mbox: `mailto:${s.userEmail || 'unknown@repready.com'}`,
+                name: s.userEmail || 'Unknown Rep',
                 objectType: 'Agent',
               },
               verb: {
@@ -3833,21 +3935,21 @@ Evaluate the sales rep's performance and return JSON with:
               },
               result: {
                 score: {
-                  scaled: (s.evaluation?.overall || 0) / 100,
-                  raw: s.evaluation?.overall || 0,
+                  scaled: (s.finalScore || 0) / 100,
+                  raw: s.finalScore || 0,
                   min: 0,
                   max: 100,
                 },
-                success: (s.evaluation?.overall || 0) >= 70,
+                success: (s.finalScore || 0) >= 70,
                 completion: true,
                 ...(durationISO && { duration: durationISO }),
               },
-              timestamp: s.completedAt ? new Date(s.completedAt).toISOString() : new Date().toISOString(),
+              timestamp: s.createdAt ? new Date(s.createdAt).toISOString() : new Date().toISOString(),
               stored: new Date().toISOString(),
               context: {
                 platform: 'RepReady',
                 extensions: {
-                  'https://repready.com/xapi/scores': s.evaluation?.scores || {},
+                  'https://repready.com/xapi/scores': s.dimensions || {},
                 },
               },
             }
@@ -3879,6 +3981,7 @@ Evaluate the sales rep's performance and return JSON with:
           }
 
           if (method === 'POST') {
+            const body = sanitizeObject(await request.json())
             const { xapiEndpoint, xapiKey, xapiEnabled, lmsName, autoSync } = body
 
             // Validate endpoint URL if provided
@@ -3956,7 +4059,7 @@ Evaluate the sales rep's performance and return JSON with:
         const url = new URL(request.url)
         const page = Math.max(1, parseInt(url.searchParams.get('page') || '1', 10))
         const limit = Math.min(100, Math.max(1, parseInt(url.searchParams.get('limit') || '50', 10)))
-        const actionFilter = url.searchParams.get('action') || null
+        const actionFilter = sanitize(url.searchParams.get('action')) || null
         const days = Math.min(365, Math.max(1, parseInt(url.searchParams.get('days') || '90', 10)))
 
         const since = new Date(Date.now() - days * 86400000).toISOString()
@@ -3969,8 +4072,8 @@ Evaluate the sales rep's performance and return JSON with:
             .sort({ createdAt: -1 })
             .skip((page - 1) * limit)
             .limit(limit)
-            .toArray(),
-          db.collection('auditLogs').countDocuments(query)
+            .maxTimeMS(DEFAULT_QUERY_TIMEOUT_MS).toArray(),
+          db.collection('auditLogs').countDocuments(query, { maxTimeMS: DEFAULT_QUERY_TIMEOUT_MS })
         ])
 
         return handleCORS(NextResponse.json({
@@ -4010,7 +4113,7 @@ Evaluate the sales rep's performance and return JSON with:
         }
 
         if (method === 'POST') {
-          const body = await request.json()
+          const body = sanitizeObject(await request.json())
           const update = { updatedAt: new Date().toISOString(), updatedBy: authedUser.email }
 
           if (body.orgName !== undefined) {
@@ -4087,7 +4190,7 @@ Evaluate the sales rep's performance and return JSON with:
         }
 
         if (method === 'POST') {
-          const body = await request.json()
+          const body = sanitizeObject(await request.json())
           const update = { updatedAt: new Date().toISOString(), updatedBy: authedUser.email }
 
           if (body.ssoEnabled !== undefined) update.ssoEnabled = !!body.ssoEnabled
@@ -4160,14 +4263,14 @@ Evaluate the sales rep's performance and return JSON with:
         const canManage = canManageProductDocs(authedUser)
 
         if (route === '/scenarios/brief') {
-          const id = new URL(request.url).searchParams.get('id') || ''
+          const id = sanitize(new URL(request.url).searchParams.get('id')) || ''
           const doc = await col.findOne({ id, workspaceId })
           // Same answer for "missing" and "someone else's" so ids cannot be probed.
           return handleCORS(NextResponse.json({ brief: doc ? buildScenarioBrief(doc) : NO_SCENARIO, found: !!doc }))
         }
 
         if (method === 'GET') {
-          const docs = await col.find({ workspaceId }).sort({ createdAt: -1 }).limit(SCENARIO_LIMITS.maxPerWorkspace).toArray()
+          const docs = await col.find({ workspaceId }).sort({ createdAt: -1 }).limit(SCENARIO_LIMITS.maxPerWorkspace).maxTimeMS(DEFAULT_QUERY_TIMEOUT_MS).toArray()
           return handleCORS(NextResponse.json({
             canManage,
             limits: SCENARIO_LIMITS,
@@ -4184,12 +4287,12 @@ Evaluate the sales rep's performance and return JSON with:
         }
 
         if (method === 'POST') {
-          const body = await request.json()
+          const body = sanitizeObject(await request.json())
           const checked = validateScenarioInput(body)
           if (!checked.ok) {
             return handleCORS(NextResponse.json({ error: checked.error }, { status: 400 }))
           }
-          if ((await col.countDocuments({ workspaceId })) >= SCENARIO_LIMITS.maxPerWorkspace) {
+          if ((await col.countDocuments({ workspaceId }, { maxTimeMS: DEFAULT_QUERY_TIMEOUT_MS })) >= SCENARIO_LIMITS.maxPerWorkspace) {
             return handleCORS(NextResponse.json({ error: `You have ${SCENARIO_LIMITS.maxPerWorkspace} scenarios. Delete one first.` }, { status: 409 }))
           }
           const doc = { id: uuidv4(), workspaceId, createdBy: authedUser.email, createdAt: new Date().toISOString(), ...checked.value }
@@ -4198,7 +4301,7 @@ Evaluate the sales rep's performance and return JSON with:
         }
 
         if (method === 'DELETE') {
-          const id = new URL(request.url).searchParams.get('id') || ''
+          const id = sanitize(new URL(request.url).searchParams.get('id')) || ''
           const r = await col.deleteOne({ id, workspaceId })
           if (!r.deletedCount) {
             return handleCORS(NextResponse.json({ error: "Scenario not found." }, { status: 404 }))
@@ -4310,7 +4413,7 @@ Evaluate the sales rep's performance and return JSON with:
         // input fine for the audio-upload path, so there's no matching cost concern to bound here.
         // Pasted transcripts also have no suggestedRepLabel — there's no speaker-role detection
         // without audio, so the confirmation UI falls back to no pre-highlighted default for this path.
-        const body = await request.json()
+        const body = sanitizeObject(await request.json())
         const transcript = typeof body.transcript === 'string' ? body.transcript.trim() : ''
         if (!transcript) {
           return handleCORS(NextResponse.json({ error: "Transcript text is required." }, { status: 400 }))
@@ -4385,7 +4488,7 @@ Evaluate the sales rep's performance and return JSON with:
           return handleCORS(NextResponse.json({ error: "Unauthorized" }, { status: 401 }))
         }
 
-        const id = new URL(request.url).searchParams.get('id')
+        const id = sanitize(new URL(request.url).searchParams.get('id'))
         if (!id) {
           return handleCORS(NextResponse.json({ error: "id is required." }, { status: 400 }))
         }
@@ -4419,7 +4522,7 @@ Evaluate the sales rep's performance and return JSON with:
           return handleCORS(NextResponse.json({ error: "Unauthorized" }, { status: 401 }))
         }
 
-        const body = await request.json()
+        const body = sanitizeObject(await request.json())
         const { id, repLabel } = body
         if (!id || !repLabel) {
           return handleCORS(NextResponse.json(
@@ -4537,7 +4640,7 @@ Evaluate the sales rep's performance and return JSON with:
         if (!authedUser) {
           return handleCORS(NextResponse.json({ error: "Unauthorized" }, { status: 401 }))
         }
-        const body = await request.json()
+        const body = sanitizeObject(await request.json())
         const { personaId } = body
         if (!personaId || !ALL_PERSONAS.includes(personaId)) {
           return handleCORS(NextResponse.json({ error: "Invalid persona." }, { status: 400 }))
@@ -4599,7 +4702,7 @@ if (route === '/boardroom' && method === 'POST') {
     const rlRes = await enforceRateLimit(request, rlDb, authedUser.email, 'boardroom')
     if (rlRes) return handleCORS(rlRes)
 
-    const body = await request.json()
+    const body = sanitizeObject(await request.json())
     const { transcript, persona } = body
 
     if (!transcript || !persona) {
@@ -4714,11 +4817,14 @@ if (route === '/boardroom' && method === 'POST') {
           { error: "Unable to determine organization from account email" }, { status: 400 }
         ))
 
+        const db = await getDb()
+        const rl = await enforceRateLimit(request, db, `analytics:${authedUser.id}`, 'admin')
+        if (rl) return handleCORS(rl)
+
         const url = new URL(request.url)
         const range = parseInt(url.searchParams.get('range') || '90', 10)
-        const repEmail = url.searchParams.get('repEmail') || null
+        const repEmail = sanitize(url.searchParams.get('repEmail')) || null
 
-        const db = await getDb()
         const criteria = await getCriteriaForOrg(orgId)
         const DIMENSION_KEYS = criteria.map(c => c.key)
 
@@ -4735,7 +4841,7 @@ if (route === '/boardroom' && method === 'POST') {
           .find(query)
           .sort({ createdAt: 1 })
           .limit(50000)
-          .toArray()
+          .maxTimeMS(HEAVY_QUERY_TIMEOUT_MS).toArray()
 
         if (!sessions.length) {
           return handleCORS(NextResponse.json({
@@ -5036,11 +5142,13 @@ if (route === '/boardroom' && method === 'POST') {
           { error: "Unable to determine organization from account email" }, { status: 400 }
         ))
 
+        const db = await getDb()
+        const rl = await enforceRateLimit(request, db, `analytics:${authedUser.id}`, 'admin')
+        if (rl) return handleCORS(rl)
+
         const workspaceId = authedUser.workspaceId
         const url = new URL(request.url)
         const range = parseInt(url.searchParams.get('range') || '90', 10)
-
-        const db = await getDb()
 
         // Fetch workspace CRM settings
         const wsDoc = workspaceId ? await db.collection('workspaceSettings').findOne({ _id: workspaceId }) : null
@@ -5059,7 +5167,7 @@ if (route === '/boardroom' && method === 'POST') {
           .find(sessionQuery)
           .sort({ createdAt: 1 })
           .limit(50000)
-          .toArray()
+          .maxTimeMS(HEAVY_QUERY_TIMEOUT_MS).toArray()
 
         if (!allSessions.length) {
           return handleCORS(NextResponse.json({
@@ -5381,9 +5489,12 @@ if (route === '/boardroom' && method === 'POST') {
         const workspaceId = authedUser.workspaceId
         const url = new URL(request.url)
         const range = parseInt(url.searchParams.get('range') || '90', 10)
-        const repEmailFilter = url.searchParams.get('repEmail') || null
+        const repEmailFilter = sanitize(url.searchParams.get('repEmail')) || null
 
         const db = await getDb()
+        const rl = await enforceRateLimit(request, db, `analytics:${authedUser.id}`, 'admin')
+        if (rl) return handleCORS(rl)
+
         const criteria = await getCriteriaForOrg(orgId)
         const DIMENSION_KEYS = criteria.map(c => c.key)
 
@@ -5400,7 +5511,7 @@ if (route === '/boardroom' && method === 'POST') {
           .find(sessionQuery)
           .sort({ createdAt: 1 })
           .limit(50000)
-          .toArray()
+          .maxTimeMS(HEAVY_QUERY_TIMEOUT_MS).toArray()
 
         if (!allSessions.length) {
           return handleCORS(NextResponse.json({
@@ -5704,6 +5815,9 @@ if (route === '/boardroom' && method === 'POST') {
         const range = parseInt(url.searchParams.get('range') || '90', 10)
 
         const db = await getDb()
+        const rl = await enforceRateLimit(request, db, `analytics:${authedUser.id}`, 'admin')
+        if (rl) return handleCORS(rl)
+
         const criteria = await getCriteriaForOrg(orgId)
         const DIMENSION_KEYS = criteria.map(c => c.key)
 
@@ -5719,7 +5833,7 @@ if (route === '/boardroom' && method === 'POST') {
           .find(sessionQuery)
           .sort({ createdAt: 1 })
           .limit(50000)
-          .toArray()
+          .maxTimeMS(HEAVY_QUERY_TIMEOUT_MS).toArray()
 
         if (!allSessions.length) {
           return handleCORS(NextResponse.json({
@@ -5950,6 +6064,9 @@ if (route === '/boardroom' && method === 'POST') {
         const format = url.searchParams.get('format') || 'json'
 
         const db = await getDb()
+        const rl = await enforceRateLimit(request, db, `analytics:${authedUser.id}`, 'admin')
+        if (rl) return handleCORS(rl)
+
         const criteria = await getCriteriaForOrg(orgId)
         const DIMENSION_KEYS = criteria.map(c => c.key)
 
@@ -5970,7 +6087,7 @@ if (route === '/boardroom' && method === 'POST') {
           .find(sessionQuery)
           .sort({ createdAt: 1 })
           .limit(50000)
-          .toArray()
+          .maxTimeMS(HEAVY_QUERY_TIMEOUT_MS).toArray()
 
         if (!allSessions.length) {
           return handleCORS(NextResponse.json({
@@ -6012,27 +6129,37 @@ if (route === '/boardroom' && method === 'POST') {
               if (sess.ok) {
                 const labels = await adapter.stageLabels(fetch, sess.ctx)
 
-                // Fetch all org deals from CRM (the adapter's listDeals with broad filter)
-                // Try to get all deals for the org
+                // Fetch all org deals from CRM by querying each unique rep's deals
+                // listDeals expects a string ownerId, not an object — aggregate across all reps
                 try {
-                  const allDealsResult = await adapter.listDeals(fetch, sess.ctx, {})
-                  if (allDealsResult.ok && allDealsResult.deals) {
-                    allCrmDeals = allDealsResult.deals.map(d => {
-                      const stageName = labels[d.stage] || d.stage || ''
-                      const isWon = /closed[\s-]*won|won/i.test(stageName)
-                      const isLost = /closed[\s-]*lost|lost/i.test(stageName)
-                      return {
-                        dealId: d.id,
-                        dealName: d.name || d.id,
-                        stage: stageName,
-                        amount: d.amount || 0,
-                        closeDate: d.closeDate || null,
-                        createdAt: d.createdAt || null,
-                        won: isWon,
-                        lost: isLost,
-                        open: !isWon && !isLost
+                  const uniqueEmails = [...new Set(allSessions.map(s => s.userEmail).filter(Boolean))]
+                  const seenDealIds = new Set()
+                  for (const repEmail of uniqueEmails.slice(0, 20)) {
+                    try {
+                      const repSess = await openCrmSession(adapter, fetch, wsDoc.crm.creds, workspaceId, repEmail)
+                      if (!repSess.ok) continue
+                      const repDeals = await adapter.listDeals(fetch, repSess.ctx, repSess.ctx.ownerId || repEmail, 100)
+                      if (repDeals.ok && repDeals.deals) {
+                        for (const d of repDeals.deals) {
+                          if (seenDealIds.has(d.id)) continue
+                          seenDealIds.add(d.id)
+                          const stageName = labels[d.stage] || d.stage || ''
+                          const isWon = /closed[\s-]*won|won/i.test(stageName)
+                          const isLost = /closed[\s-]*lost|lost/i.test(stageName)
+                          allCrmDeals.push({
+                            dealId: d.id,
+                            dealName: d.name || d.id,
+                            stage: stageName,
+                            amount: d.amount || 0,
+                            closeDate: d.closeDate || null,
+                            createdAt: d.createdAt || null,
+                            won: isWon,
+                            lost: isLost,
+                            open: !isWon && !isLost
+                          })
+                        }
                       }
-                    })
+                    } catch { /* skip this rep */ }
                   }
                 } catch (listErr) {
                   console.warn('[analytics/correlation] listDeals failed:', listErr?.message)
@@ -6204,7 +6331,7 @@ if (route === '/boardroom' && method === 'POST') {
             if (!outcome || (!outcome.won && !outcome.lost)) continue
             // Get average dimension score across all sessions for this deal
             const dimScores = deal.sessions
-              .map(s => s.scores?.[dimKey])
+              .map(s => s.dimensions?.[dimKey])
               .filter(v => typeof v === 'number')
             if (dimScores.length === 0) continue
             const avg = dimScores.reduce((a, b) => a + b, 0) / dimScores.length
@@ -6217,7 +6344,7 @@ if (route === '/boardroom' && method === 'POST') {
           const avgLost = lostScores.length > 0
             ? Math.round(lostScores.reduce((a, b) => a + b, 0) / lostScores.length)
             : null
-          const dimLabel = criteria.find(c => c.key === dimKey)?.label || dimKey
+          const dimLabel = criteria.find(c => c.key === dimKey)?.name || dimKey
           dimensionImpact.push({
             dimension: dimKey,
             label: dimLabel,
@@ -6394,7 +6521,7 @@ if (route === '/boardroom' && method === 'POST') {
           return handleCORS(NextResponse.json({ error: "Unauthorized" }, { status: 401 }))
         }
         const url = new URL(request.url)
-        const persona = url.searchParams.get('persona')
+        const persona = sanitize(url.searchParams.get('persona'))
         const db = await getDb()
         const query = { userEmail: authedEmail }
         if (persona) query.persona = persona
@@ -6402,7 +6529,7 @@ if (route === '/boardroom' && method === 'POST') {
           .find({ ...query, hostilityReached: { $exists: true, $ne: null } })
           .sort({ hostilityReached: -1 })
           .limit(1)
-          .toArray()
+          .maxTimeMS(DEFAULT_QUERY_TIMEOUT_MS).toArray()
         if (!bestSession.length || !bestSession[0].hostilityReached) {
           return handleCORS(NextResponse.json({ startingHostility: 40, hostilityLabel: 'Low' }))
         }
@@ -6429,7 +6556,7 @@ if (route === '/boardroom' && method === 'POST') {
           return handleCORS(NextResponse.json({ error: "Unauthorized" }, { status: 401 }))
         }
 
-        const body = await request.json()
+        const body = sanitizeObject(await request.json())
         const { userEmail, persona } = body
         if (!userEmail || !persona) {
           return handleCORS(NextResponse.json({ hasHistory: false }, { status: 400 }))
@@ -6443,7 +6570,7 @@ if (route === '/boardroom' && method === 'POST') {
           .find({ userEmail, persona })
           .sort({ createdAt: -1 })
           .limit(5)
-          .toArray()
+          .maxTimeMS(DEFAULT_QUERY_TIMEOUT_MS).toArray()
 
         if (sessions.length < 2) {
           return handleCORS(NextResponse.json({ hasHistory: false }))

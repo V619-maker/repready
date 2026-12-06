@@ -1,17 +1,10 @@
 import { NextResponse } from "next/server";
 import { getAuthedEmail } from "@/lib/auth";
 import { checkRateLimit, RATE_LIMITS } from "@/lib/rateLimit.mjs";
-import { MongoClient } from "mongodb";
+import { getDb } from "@/lib/db.mjs";
 
-let cachedCoachClient = null;
-async function getCoachDb() {
-  if (!cachedCoachClient) {
-    const client = new MongoClient(process.env.MONGO_URL);
-    await client.connect();
-    cachedCoachClient = client;
-  }
-  return cachedCoachClient.db(process.env.DB_NAME || 'repready');
-}
+// Database connection is now managed by lib/db.mjs
+const getCoachDb = getDb;
 const GEMINI_MODEL = "gemini-2.5-flash";
 export async function POST(request) {
   // Sprint 27 audit flagged this endpoint as unauthenticated + unrate-limited
