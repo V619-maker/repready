@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { getDb } from '@/lib/db.mjs'
+import { getDb, dbQuery } from '@/lib/db.mjs'
 import { getCrmAdapter, openCrmSession } from '@/lib/crm.mjs'
 
 // CRM Deal-Outcome Feedback Loop (Phase 2, Item 4)
@@ -36,9 +36,8 @@ export async function GET(request) {
     const db = await getDb()
 
     // Find all workspaces that have a CRM connected
-    const workspaces = await db.collection('workspaceSettings')
-      .find({ 'crm.provider': { $exists: true, $ne: null } })
-      .toArray()
+    // System-level cron: scan all workspaces with CRM — skipScopeCheck for system query
+    const workspaces = await dbQuery('workspaceSettings', { 'crm.provider': { $exists: true, $ne: null } }, { skipScopeCheck: true, label: 'cron.syncDeals.workspaces' })
 
     const results = {
       workspacesChecked: 0,
@@ -58,18 +57,15 @@ export async function GET(request) {
         // Find sessions tagged with a CRM deal that don't yet have a resolved
         // outcome (dealOutcome is absent or 'open'). We process up to 200 per
         // workspace per run to stay within Vercel's 10-second hobby timeout.
-        const sessions = await db.collection('sessions')
-          .find({
+        // Cron: sessions scoped by workspaceId (not orgId) — skipScopeCheck for system query
+        const sessions = await dbQuery('sessions', {
             workspaceId,
             crmDealId: { $exists: true, $ne: null },
             $or: [
               { dealOutcome: { $exists: false } },
               { dealOutcome: 'open' },
             ],
-          })
-          .project({ _id: 1, crmDealId: 1, userEmail: 1 })
-          .limit(200)
-          .toArray()
+          }, { projection: { _id: 1, crmDealId: 1, userEmail: 1 }, limit: 200, skipScopeCheck: true, label: 'cron.syncDeals.sessions' })
 
         if (!sessions.length) continue
         results.sessionsChecked += sessions.length

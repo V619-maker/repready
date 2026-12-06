@@ -3,7 +3,7 @@ import {
   validateIntegrationUrl, isPrivateOrLocalAddress, signBody,
   formatSlackReminder, formatTeamsReminder, buildReminderPayload,
 } from '@/lib/webhooks.mjs'
-import { getDb } from '@/lib/db.mjs'
+import { getDb, dbQuery } from '@/lib/db.mjs'
 import dns from 'node:dns/promises'
 
 // Scheduled Practice Reminders (Phase 2, Item 5)
@@ -127,7 +127,7 @@ export async function GET(request) {
     for (const [orgId, orgAssignments] of Object.entries(byOrg)) {
       // Find workspace settings for this org to get integrations
       // The workspaceId is the orgId for company-email workspaces
-      const wsDoc = await db.collection('workspaceSettings').findOne({ _id: orgId })
+      const wsDoc = await dbQuery('workspaceSettings', { _id: orgId }, { one: true, label: 'cron.reminders.settings' })
       const integrations = wsDoc?.integrations
       if (!integrations) {
         // No integrations configured — skip but still mark reminded

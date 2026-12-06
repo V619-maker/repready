@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { getDb } from '@/lib/db.mjs'
+import { getDb, dbQuery } from '@/lib/db.mjs'
 import { enforceRetention } from '@/lib/dataRetention.mjs'
 
 // DPDP-compliant daily maintenance cron — runs two cleanup tasks:
@@ -136,7 +136,8 @@ export async function GET(request) {
     try {
       const db = await getDb()
       // Check if org has custom retention overrides in workspaceSettings
-      const ws = await db.collection('workspaceSettings').findOne({})
+      // System-level cron: no specific workspace — skipScopeCheck for system query
+      const ws = await dbQuery('workspaceSettings', {}, { one: true, skipScopeCheck: true, label: 'cron.retention.settings' })
       const overrides = ws?.retention || {}
       mongoRetention = await enforceRetention(db, overrides)
     } catch (err) {
