@@ -1475,6 +1475,7 @@ Evaluate the sales rep's performance and return JSON with:
                   invalidScoreResultError.reason = 'consumed_without_session'
                   throw invalidScoreResultError
                 }
+                // TODO(Sprint-107): decryptDoc(existingSession, 'sessions') once crypto.mjs is wired
                 canonicalSession = existingSession
                 console.info('Canonical session save idempotent retry', {
                   userEmail: authedUser.email,
