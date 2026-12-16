@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getAuthedEmail } from "@/lib/auth";
 import { checkRateLimit, RATE_LIMITS } from "@/lib/rateLimit.mjs";
 import { getDb } from "@/lib/db.mjs";
+import { sanitizePromptInput } from "@/lib/promptSanitizer.mjs";
 
 // Database connection is now managed by lib/db.mjs
 const getCoachDb = getDb;
@@ -54,6 +55,14 @@ export async function POST(request) {
   if (!transcript) {
     return NextResponse.json({ error: "Missing transcript" }, { status: 400 });
   }
+
+  // Sprint 108: Sanitize user input before sending to Gemini
+  const { sanitized: cleanTranscript, flagged } = sanitizePromptInput(transcript, {
+    context: 'coach',
+  });
+  if (flagged) {
+    console.warn(`[SECURITY] Coach endpoint: injection attempt from ${authedEmail}`);
+  }
   const apiKey = process.env.GOOGLE_GENERATIVE_AI_API_KEY;
   if (!apiKey) {
     return NextResponse.json({ error: "API key not configured" }, { status: 500 });
@@ -74,7 +83,7 @@ Scoring guide:
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${apiKey}`;
   const requestBody = JSON.stringify({
     system_instruction: { parts: [{ text: systemPrompt }] },
-    contents: [{ role: "user", parts: [{ text: transcript }] }],
+    contents: [{ role: "user", parts: [{ text: cleanTranscript }] }],
     generationConfig: {
   maxOutputTokens: 2000,
   temperature: 0.3,

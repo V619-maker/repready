@@ -1,0 +1,17 @@
+version: 2
+updates:
+  - package-ecosystem: "npm"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    open-pull-requests-limit: 10
+    reviewers:
+      - "V619-maker"
+    labels:
+      - "dependencies"
+      - "security"
+    ignore:
+      # Paddle SDK — never touch without flagging
+      - dependency-name: "@paddle/*"
+      - dependency-name: "paddle-*"
