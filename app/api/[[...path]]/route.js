@@ -842,7 +842,7 @@ async function handleRouteInternal(request, { params }) {
         if (globalRl) return handleCORS(globalRl)
       } catch (err) {
         // Rate limit infrastructure failure should not block requests — log and continue
-        console.error('[global-rate-limit] error:', err?.message)
+        console.warn(JSON.stringify({ level: 'warn', msg: 'global-rate-limit infra error', error: err?.message, route }))
       }
     }
 
