@@ -43,22 +43,11 @@ export const maxDuration = 60
 const MAX_PAGES = 50          // safety cap: 50 pages × 100 = 5 000 conversations max
 const DELETE_BATCH_SIZE = 10  // parallel deletes per batch
 
-export async function GET(request) {
-  // Vercel Cron sends this header automatically when CRON_SECRET is set
-  // in the project's env vars — this also lets you trigger it manually
-  // for testing with the same secret.
-  const authHeader = request.headers.get('authorization')
-  const expectedAuth = `Bearer ${process.env.CRON_SECRET}`
-  if (!process.env.CRON_SECRET || authHeader !== expectedAuth) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-  }
-
+/** Core logic — importable by the dispatcher cron. */
+export async function runTask() {
   const apiKey = process.env.ELEVENLABS_API_KEY
   if (!apiKey) {
-    return NextResponse.json(
-      { error: 'ELEVENLABS_API_KEY not configured' },
-      { status: 500 }
-    )
+    return { error: 'ELEVENLABS_API_KEY not configured' }
   }
 
   const isLive = process.env.ELEVENLABS_RETENTION_LIVE === 'true'
@@ -145,7 +134,7 @@ export async function GET(request) {
       mongoRetention = { error: err.message }
     }
 
-    return NextResponse.json({
+    return {
       elevenlabs: {
         mode: isLive ? 'live' : 'dry-run',
         retentionDays: RETENTION_DAYS,
@@ -160,12 +149,21 @@ export async function GET(request) {
         deletionResults: isLive ? deletionResults : 'DRY RUN — nothing deleted. Set ELEVENLABS_RETENTION_LIVE=true once verified.'
       },
       mongoRetention,
-    })
+    }
   } catch (error) {
     console.error('Retention purge error:', error)
-    return NextResponse.json(
-      { error: 'Retention purge failed', detail: String(error) },
-      { status: 500 }
-    )
+    return { error: 'Retention purge failed', detail: String(error) }
   }
+}
+
+export async function GET(request) {
+  const authHeader = request.headers.get('authorization')
+  const expectedAuth = `Bearer ${process.env.CRON_SECRET}`
+  if (!process.env.CRON_SECRET || authHeader !== expectedAuth) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  }
+
+  const result = await runTask()
+  const status = result.error ? 500 : 200
+  return NextResponse.json(result, { status })
 }

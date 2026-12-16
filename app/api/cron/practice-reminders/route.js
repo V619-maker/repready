@@ -68,13 +68,8 @@ async function sendReminder(kind, url, secret, payload) {
   }
 }
 
-export async function GET(request) {
-  const authHeader = request.headers.get('authorization')
-  const expectedAuth = `Bearer ${process.env.CRON_SECRET}`
-  if (!process.env.CRON_SECRET || authHeader !== expectedAuth) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-  }
-
+/** Core logic — importable by the dispatcher cron. */
+export async function runTask() {
   try {
     const db = await getDb()
     const now = new Date()
@@ -212,12 +207,21 @@ export async function GET(request) {
 
     console.log(`[cron/practice-reminders] checked=${results.assignmentsChecked}, sent=${results.remindersSent}`)
 
-    return NextResponse.json(results)
+    return results
   } catch (error) {
     console.error('[cron/practice-reminders] Fatal error:', error)
-    return NextResponse.json(
-      { error: 'practice-reminders failed', detail: String(error) },
-      { status: 500 }
-    )
+    return { error: 'practice-reminders failed', detail: String(error) }
   }
+}
+
+export async function GET(request) {
+  const authHeader = request.headers.get('authorization')
+  const expectedAuth = `Bearer ${process.env.CRON_SECRET}`
+  if (!process.env.CRON_SECRET || authHeader !== expectedAuth) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  }
+
+  const result = await runTask()
+  const status = result.error ? 500 : 200
+  return NextResponse.json(result, { status })
 }
