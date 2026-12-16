@@ -821,6 +821,31 @@ async function handleRouteInternal(request, { params }) {
   const method = request.method
 
   try {
+    // ── Global rate limit (safety net for ALL endpoints) ─────────────
+    // This catches any endpoint that doesn't have its own tighter limit.
+    // Skips health-check routes (/root, /) to avoid blocking uptime monitors.
+    if (route !== '/root' && route !== '/') {
+      try {
+        const globalDb = await getDb()
+        const globalIp = getCallerIp(request)
+        // Try to get authed user for per-user limiting; fall back to IP
+        let globalKey = globalIp
+        let globalCategory = 'globalUnauthed'
+        try {
+          const globalEmail = await getAuthedEmail()
+          if (globalEmail) {
+            globalKey = globalEmail
+            globalCategory = 'global'
+          }
+        } catch { /* unauthed — use IP */ }
+        const globalRl = await enforceRateLimit(request, globalDb, globalKey, globalCategory)
+        if (globalRl) return handleCORS(globalRl)
+      } catch (err) {
+        // Rate limit infrastructure failure should not block requests — log and continue
+        console.error('[global-rate-limit] error:', err?.message)
+      }
+    }
+
     // Root endpoint
     if ((route === '/root' || route === '/') && method === 'GET') {
       return handleCORS(NextResponse.json({ message: "RepReady API" }))
