@@ -2,6 +2,7 @@ import { auth, clerkClient } from '@clerk/nextjs/server';
 import { NextResponse } from 'next/server';
 import { getDb } from '@/lib/db.mjs';
 import { acquireCreditLock, releaseCreditLock } from '../../../lib/creditLock.mjs';
+import { checkRateLimit, RATE_LIMITS } from '@/lib/rateLimit.mjs';
 
 // Database connection is now managed by lib/db.mjs
 async function getLockCollection() {
@@ -16,6 +17,30 @@ export async function POST(req) {
 
     if (!userId) {
       return new NextResponse("Unauthorized", { status: 401 });
+    }
+
+    // 1a. Rate limit: billing endpoint, tight to prevent credit-drain attacks.
+    // Applied after auth so we can rate-limit per userId, not per IP.
+    try {
+      const rlDb = await getDb();
+      const cfg = RATE_LIMITS.deductCredit;
+      const rl = await checkRateLimit(rlDb, {
+        key: userId,
+        endpoint: 'deductCredit',
+        limit: cfg.limit,
+        windowSeconds: cfg.windowSeconds,
+      });
+      if (!rl.allowed) {
+        const res = NextResponse.json(
+          { error: 'Too many requests. Please try again later.' },
+          { status: 429 }
+        );
+        res.headers.set('Retry-After', String(rl.retryAfterSeconds || cfg.windowSeconds));
+        return res;
+      }
+    } catch (rlErr) {
+      // Rate limit failure should not block billing — log and continue
+      console.error('[deduct-credit] rate limit error:', rlErr?.message);
     }
 
     // 1b. Take a short per-user lock so two simultaneous requests can't both
