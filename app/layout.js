@@ -70,11 +70,24 @@ export default function RootLayout({ children }) {
                 "description": "AI-powered B2B sales negotiation simulator with voice personas, real-time coaching, and deal health scoring.",
                 "url": "https://repready.site",
                 "offers": {
-                  "@type": "Offer",
-                  "price": "49",
+                  "@type": "AggregateOffer",
+                  "lowPrice": "49",
                   "priceCurrency": "USD",
-                  "unitText": "per seat per month",
-                  "description": "Team plan starts at $49/seat/month with a 5-seat minimum. Volume discounts at 15+ seats. Enterprise pricing available."
+                  "offers": [
+                    {
+                      "@type": "Offer",
+                      "name": "Team",
+                      "price": "49",
+                      "priceCurrency": "USD",
+                      "unitText": "per seat per month",
+                      "description": "5-seat minimum. Volume discounts at 15+ seats."
+                    },
+                    {
+                      "@type": "Offer",
+                      "name": "Enterprise",
+                      "description": "Custom pricing for 100+ reps or regulated industries."
+                    }
+                  ]
                 }
               })
             }}
