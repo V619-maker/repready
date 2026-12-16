@@ -1181,7 +1181,10 @@ Evaluate the sales rep's performance and return JSON with:
         company: value.company,
         difficulty: value.difficulty
       }))
-      return handleCORS(NextResponse.json(personas))
+      const res = NextResponse.json(personas)
+      // Static data — cache aggressively at CDN, revalidate in background
+      res.headers.set('Cache-Control', 'public, s-maxage=3600, stale-while-revalidate=86400')
+      return handleCORS(res)
     }
 
     // ============================================
