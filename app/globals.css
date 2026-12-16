@@ -114,7 +114,7 @@
   font-variant-numeric: tabular-nums;
 }
 
-@import url('https://fonts.googleapis.com/css2?family=Sora:wght@400;600;700;800&family=DM+Sans:wght@300;400;500&family=DM+Mono:wght@400;500&display=swap');
+/* Fonts loaded via next/font/google in layout.js — no @import needed */
 
 :root {
   --bg:      #f5f6f8;
