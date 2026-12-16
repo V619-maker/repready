@@ -24,14 +24,8 @@ export const maxDuration = 60
 
 // Database connection is now managed by lib/db.mjs
 
-export async function GET(request) {
-  // Auth: same CRON_SECRET pattern as the other cron endpoints
-  const authHeader = request.headers.get('authorization')
-  const expectedAuth = `Bearer ${process.env.CRON_SECRET}`
-  if (!process.env.CRON_SECRET || authHeader !== expectedAuth) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-  }
-
+/** Core logic — importable by the dispatcher cron. */
+export async function runTask() {
   try {
     const db = await getDb()
 
@@ -143,12 +137,21 @@ export async function GET(request) {
 
     console.log(`[cron/sync-deal-outcomes] checked=${results.workspacesChecked} workspaces, ${results.sessionsChecked} sessions, wrote=${results.outcomesWritten} outcomes`)
 
-    return NextResponse.json(results)
+    return results
   } catch (error) {
     console.error('[cron/sync-deal-outcomes] Fatal error:', error)
-    return NextResponse.json(
-      { error: 'sync-deal-outcomes failed', detail: String(error) },
-      { status: 500 }
-    )
+    return { error: 'sync-deal-outcomes failed', detail: String(error) }
   }
+}
+
+export async function GET(request) {
+  const authHeader = request.headers.get('authorization')
+  const expectedAuth = `Bearer ${process.env.CRON_SECRET}`
+  if (!process.env.CRON_SECRET || authHeader !== expectedAuth) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  }
+
+  const result = await runTask()
+  const status = result.error ? 500 : 200
+  return NextResponse.json(result, { status })
 }
