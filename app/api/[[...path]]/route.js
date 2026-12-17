@@ -3901,6 +3901,11 @@ Evaluate the sales rep's performance and return JSON with:
               assignmentsEnabled: true, lmsEnabled: true, scoreOnlyMode: false,
               ...(doc?.features || {}),
             },
+            dataRetention: {
+              sessionsRetentionDays: 365,
+              realCallsRetentionDays: 365,
+              ...(doc?.dataRetention || {}),
+            },
             createdAt: doc?.createdAt || null,
             updatedAt: doc?.updatedAt || null,
           }))
@@ -3931,6 +3936,19 @@ Evaluate the sales rep's performance and return JSON with:
               scoreOnlyMode: body.features.scoreOnlyMode === true,
             }
           }
+          if (body.dataRetention && typeof body.dataRetention === 'object') {
+            const dr = body.dataRetention
+            const clamp = (v) => {
+              const n = parseInt(v, 10)
+              if (Number.isNaN(n) || n < 30) return 30
+              if (n > 1095) return 1095
+              return n
+            }
+            update.dataRetention = {
+              sessionsRetentionDays: clamp(dr.sessionsRetentionDays),
+              realCallsRetentionDays: clamp(dr.realCallsRetentionDays),
+            }
+          }
 
           // orgSettings scope key is _id — filter { _id: orgId } satisfies it
           await dbMutate('orgSettings', 'updateOne', { _id: orgId }, { $set: update, $setOnInsert: { createdAt: new Date().toISOString() } }, { upsert: true })
@@ -3944,6 +3962,7 @@ Evaluate the sales rep's performance and return JSON with:
             orgName: doc?.orgName || orgId,
             practiceRequirements: doc?.practiceRequirements || {},
             features: doc?.features || {},
+            dataRetention: doc?.dataRetention || { sessionsRetentionDays: 365, realCallsRetentionDays: 365 },
             updatedAt: doc?.updatedAt,
           }))
         }
@@ -3952,6 +3971,80 @@ Evaluate the sales rep's performance and return JSON with:
       } catch (error) {
         console.error('Org settings error:', error)
         return handleCORS(NextResponse.json({ error: 'Failed to process org settings.' }, { status: 500 }))
+      }
+    }
+
+    // POST /api/admin/enforce-retention — trigger data retention purge for the org
+    // Manager-only. Deletes sessions and realCalls older than the org's configured
+    // retention period. Vercel Hobby has no cron, so this is admin-triggered.
+    if (route === '/admin/enforce-retention' && method === 'POST') {
+      try {
+        const authedUser = await getAuthedUser()
+        if (!authedUser) return handleCORS(NextResponse.json({ error: 'Unauthorized' }, { status: 401 }))
+        if (authedUser.role !== 'manager') return handleCORS(NextResponse.json({ error: 'Forbidden' }, { status: 403 }))
+        const orgId = authedUser.orgId
+        if (!orgId) return handleCORS(NextResponse.json({ error: 'Unable to determine organization' }, { status: 400 }))
+        const db = await getDb()
+        const rlRes = await enforceRateLimit(request, db, authedUser.email, 'adminWrite')
+        if (rlRes) return handleCORS(rlRes)
+
+        // Read org retention config (defaults: 365 days each)
+        const orgDoc = await dbQuery('orgSettings', { _id: orgId }, { one: true, label: 'orgSettings.retention' })
+        const sessionsRetentionDays = orgDoc?.dataRetention?.sessionsRetentionDays || 365
+        const realCallsRetentionDays = orgDoc?.dataRetention?.realCallsRetentionDays || 365
+
+        const now = new Date()
+        const sessionsCutoff = new Date(now)
+        sessionsCutoff.setDate(sessionsCutoff.getDate() - sessionsRetentionDays)
+        const realCallsCutoff = new Date(now)
+        realCallsCutoff.setDate(realCallsCutoff.getDate() - realCallsRetentionDays)
+
+        // Parse dryRun from query or body
+        const url = new URL(request.url)
+        const dryRun = url.searchParams.get('dryRun') === 'true'
+
+        const results = {}
+
+        if (dryRun) {
+          // Count without deleting
+          const sessionsCount = await dbQuery('sessions',
+            { orgId, createdAt: { $lt: sessionsCutoff.toISOString() } },
+            { count: true, label: 'retention.sessions.dryRun' })
+          const realCallsCount = await dbQuery('realCalls',
+            { orgId, createdAt: { $lt: realCallsCutoff.toISOString() } },
+            { count: true, label: 'retention.realCalls.dryRun' })
+          results.sessions = { wouldDelete: sessionsCount, cutoff: sessionsCutoff.toISOString() }
+          results.realCalls = { wouldDelete: realCallsCount, cutoff: realCallsCutoff.toISOString() }
+        } else {
+          // Delete records older than retention period
+          const sessionsDeleted = await dbMutate('sessions', 'deleteMany',
+            { orgId, createdAt: { $lt: sessionsCutoff.toISOString() } })
+          const realCallsDeleted = await dbMutate('realCalls', 'deleteMany',
+            { orgId, createdAt: { $lt: realCallsCutoff.toISOString() } })
+          results.sessions = { deleted: sessionsDeleted?.deletedCount || 0, cutoff: sessionsCutoff.toISOString() }
+          results.realCalls = { deleted: realCallsDeleted?.deletedCount || 0, cutoff: realCallsCutoff.toISOString() }
+
+          // Audit log
+          await insertAuditLog(null, 'org.retention_enforced', {
+            email: authedUser.email, orgId, ip: getCallerIp(request),
+          }, {
+            sessionsDeleted: results.sessions.deleted,
+            realCallsDeleted: results.realCalls.deleted,
+            sessionsRetentionDays,
+            realCallsRetentionDays,
+          })
+        }
+
+        return handleCORS(NextResponse.json({
+          orgId,
+          dryRun,
+          retentionConfig: { sessionsRetentionDays, realCallsRetentionDays },
+          results,
+          enforcedAt: now.toISOString(),
+        }))
+      } catch (error) {
+        console.error('Enforce retention error:', error)
+        return handleCORS(NextResponse.json({ error: 'Failed to enforce retention.' }, { status: 500 }))
       }
     }
 
