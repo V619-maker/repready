@@ -3988,6 +3988,7 @@ Evaluate the sales rep's performance and return JSON with:
           .toArray()
 
         if (format === 'json') {
+          insertAuditLog(db, 'audit_logs.exported', authedUser, { format, days, rows: logs.length })
           const body = JSON.stringify({ exported: new Date().toISOString(), count: logs.length, logs }, null, 2)
           return handleCORS(new NextResponse(body, {
             status: 200,
@@ -4022,6 +4023,10 @@ Evaluate the sales rep's performance and return JSON with:
         }
 
         const csvBody = csvRows.join('\n')
+
+        // Best-effort audit entry for the export itself
+        insertAuditLog(db, 'audit_logs.exported', authedUser, { format, days, rows: logs.length })
+
         return handleCORS(new NextResponse(csvBody, {
           status: 200,
           headers: {
