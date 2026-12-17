@@ -3,8 +3,8 @@ import { useUser } from '@clerk/nextjs'
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
 
-const TABS = ['overview', 'users', 'audit', 'sso']
-const TAB_LABELS = { overview: 'Org Settings', users: 'User Management', audit: 'Audit Logs', sso: 'SSO & Security' }
+const TABS = ['overview', 'users', 'audit', 'integrations', 'sso']
+const TAB_LABELS = { overview: 'Org Settings', users: 'User Management', audit: 'Audit Logs', integrations: 'Integrations', sso: 'SSO & Security' }
 
 const SSO_PROVIDERS = ['', 'Okta', 'Azure AD', 'Google Workspace', 'OneLogin', 'Auth0', 'PingIdentity', 'Other']
 
@@ -36,6 +36,13 @@ export default function PageClient() {
   const [ssoSaving, setSsoSaving] = useState(false)
   const [ssoForm, setSsoForm] = useState({ ssoEnabled: false, ssoProvider: '', ssoEnforced: false, allowedDomains: '', sessionMaxHours: 24, mfaRequired: false })
 
+  // Integration health state
+  const [integrationHealth, setIntegrationHealth] = useState(null)
+  const [integrationLoading, setIntegrationLoading] = useState(false)
+
+  // Export state
+  const [exporting, setExporting] = useState(false)
+
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
 
@@ -49,6 +56,12 @@ export default function PageClient() {
     fetchLogs(1)
     fetchSsoConfig()
   }, [isLoaded, user])
+
+  useEffect(() => {
+    if (tab === 'integrations' && !integrationHealth && !integrationLoading) {
+      fetchIntegrationHealth()
+    }
+  }, [tab])
 
   async function fetchOrgSettings() {
     setOrgLoading(true)
@@ -162,6 +175,38 @@ export default function PageClient() {
       fetchSsoConfig()
     } catch (e) { setError(e.message) }
     setSsoSaving(false)
+  }
+
+  async function fetchIntegrationHealth() {
+    setIntegrationLoading(true)
+    try {
+      const res = await fetch('/api/admin/integration-health')
+      if (!res.ok) throw new Error('Failed to load integration health')
+      const data = await res.json()
+      setIntegrationHealth(data)
+    } catch (e) { setError(e.message) }
+    setIntegrationLoading(false)
+  }
+
+  async function exportAuditLogs(format) {
+    setExporting(true); setError('')
+    try {
+      const params = new URLSearchParams({ format, days: String(logsDays), limit: '10000' })
+      if (logsFilter) params.set('action', logsFilter)
+      const res = await fetch(`/api/admin/audit-logs/export?${params}`)
+      if (!res.ok) throw new Error('Export failed')
+      const blob = await res.blob()
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = `audit-logs.${format}`
+      document.body.appendChild(a)
+      a.click()
+      a.remove()
+      URL.revokeObjectURL(url)
+      setSuccess(`Audit logs exported as ${format.toUpperCase()}.`)
+    } catch (e) { setError(e.message) }
+    setExporting(false)
   }
 
   if (!isLoaded) return <div style={{ color: '#fff', padding: 40 }}>Loading…</div>
@@ -342,6 +387,14 @@ export default function PageClient() {
                 <option value={180}>Last 180 days</option>
                 <option value={365}>Last year</option>
               </select>
+              <div style={{ display: 'flex', gap: 8, marginLeft: 'auto' }}>
+                <button onClick={() => exportAuditLogs('csv')} disabled={exporting} style={{ ...smallBtnStyle, color: '#00c8e0', borderColor: 'rgba(0,200,224,0.3)' }}>
+                  {exporting ? '…' : '↓ CSV'}
+                </button>
+                <button onClick={() => exportAuditLogs('json')} disabled={exporting} style={{ ...smallBtnStyle, color: '#00c8e0', borderColor: 'rgba(0,200,224,0.3)' }}>
+                  {exporting ? '…' : '↓ JSON'}
+                </button>
+              </div>
             </div>
 
             {logsLoading ? <p style={{ color: 'rgba(255,255,255,0.4)' }}>Loading…</p> : logs.length === 0 ? (
@@ -386,6 +439,55 @@ export default function PageClient() {
                   </div>
                 )}
               </>
+            )}
+          </div>
+        )}
+
+        {/* ── Integrations ── */}
+        {tab === 'integrations' && (
+          <div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 16, margin: '0 0 20px' }}>
+              <h2 style={{ fontSize: 20, fontWeight: 700, color: '#fff', margin: 0 }}>Integration Health</h2>
+              <button onClick={fetchIntegrationHealth} disabled={integrationLoading} style={{ ...smallBtnStyle, color: '#00c8e0', borderColor: 'rgba(0,200,224,0.3)' }}>
+                {integrationLoading ? 'Checking…' : '↻ Refresh'}
+              </button>
+            </div>
+            <p style={{ fontSize: 13, color: 'rgba(255,255,255,0.4)', margin: '0 0 20px' }}>
+              Verify that CRM and call-recording integrations can connect. Click Refresh to run a live health check.
+            </p>
+            {!integrationHealth ? (
+              <p style={{ color: 'rgba(255,255,255,0.4)' }}>Click Refresh to check integration health.</p>
+            ) : (
+              <div style={{ display: 'grid', gap: 16, maxWidth: 560 }}>
+                {/* CRM */}
+                <div style={{ padding: 16, borderRadius: 10, background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.08)' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>
+                    <span style={{ width: 10, height: 10, borderRadius: '50%', background: integrationHealth.crm?.ok ? '#00e68a' : integrationHealth.crm?.configured ? '#ffb347' : 'rgba(255,255,255,0.15)' }} />
+                    <span style={{ fontSize: 14, fontWeight: 600, color: '#fff' }}>CRM</span>
+                    {integrationHealth.crm?.provider && (
+                      <span style={{ fontSize: 11, color: 'rgba(255,255,255,0.4)', textTransform: 'capitalize' }}>{integrationHealth.crm.provider}</span>
+                    )}
+                  </div>
+                  <p style={{ fontSize: 12, color: 'rgba(255,255,255,0.5)', margin: 0 }}>
+                    {integrationHealth.crm?.ok ? 'Connected and responding.' : integrationHealth.crm?.configured ? `Configured but failing: ${integrationHealth.crm.error || 'unknown error'}` : 'Not configured.'}
+                  </p>
+                </div>
+
+                {/* Gong */}
+                <div style={{ padding: 16, borderRadius: 10, background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.08)' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>
+                    <span style={{ width: 10, height: 10, borderRadius: '50%', background: integrationHealth.gong?.ok ? '#00e68a' : integrationHealth.gong?.configured ? '#ffb347' : 'rgba(255,255,255,0.15)' }} />
+                    <span style={{ fontSize: 14, fontWeight: 600, color: '#fff' }}>Gong</span>
+                  </div>
+                  <p style={{ fontSize: 12, color: 'rgba(255,255,255,0.5)', margin: 0 }}>
+                    {integrationHealth.gong?.ok ? 'Connected and responding.' : integrationHealth.gong?.configured ? `Configured but failing: ${integrationHealth.gong.error || 'unknown error'}` : 'Not configured.'}
+                  </p>
+                </div>
+
+                <p style={{ fontSize: 11, color: 'rgba(255,255,255,0.3)', margin: 0 }}>
+                  Last checked: {new Date().toLocaleTimeString()}
+                </p>
+              </div>
             )}
           </div>
         )}
