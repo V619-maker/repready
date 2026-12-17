@@ -2664,6 +2664,81 @@ Evaluate the sales rep's performance and return JSON with:
       }
     }
 
+    // GET /api/admin/integration-health — CRM + Gong token health check
+    // Returns connectivity status for each configured integration.
+    // Manager-only, org-scoped. Does not reveal credentials.
+    if (route === '/admin/integration-health' && method === 'GET') {
+      try {
+        const authedUser = await getAuthedUser()
+        if (!authedUser) return handleCORS(NextResponse.json({ error: 'Unauthorized' }, { status: 401 }))
+        const workspaceId = authedUser.workspaceId
+        if (!workspaceId) return handleCORS(NextResponse.json({ error: 'Unable to determine workspace' }, { status: 400 }))
+        if (!canManageProductDocs(authedUser)) return handleCORS(NextResponse.json({ error: 'Forbidden' }, { status: 403 }))
+        const db = await getDb()
+        const rlRes = await enforceRateLimit(request, db, authedUser.email, 'adminRead')
+        if (rlRes) return handleCORS(rlRes)
+
+        const doc = await dbQuery('workspaceSettings', { _id: workspaceId }, { one: true, label: 'health.settings' })
+        const result = { checkedAt: new Date().toISOString(), crm: null, gong: null }
+
+        // CRM health
+        const adapter = getCrmAdapter(doc?.crm?.provider)
+        if (adapter && doc?.crm?.creds) {
+          try {
+            const check = await adapter.verify(fetch, doc.crm.creds)
+            result.crm = {
+              provider: adapter.id,
+              providerLabel: adapter.label,
+              status: check.ok ? 'healthy' : 'error',
+              error: check.ok ? null : (check.error || 'Verification failed'),
+              connectedAt: doc.crm.connectedAt || null,
+              connectedBy: doc.crm.connectedBy || null,
+            }
+          } catch (e) {
+            result.crm = {
+              provider: adapter.id,
+              providerLabel: adapter.label,
+              status: 'error',
+              error: e?.message || 'Connection failed',
+              connectedAt: doc.crm.connectedAt || null,
+              connectedBy: doc.crm.connectedBy || null,
+            }
+          }
+        } else {
+          result.crm = { status: 'not_configured' }
+        }
+
+        // Gong health
+        if (doc?.gong?.creds) {
+          try {
+            const check = await verifyGong(fetch, doc.gong.creds)
+            result.gong = {
+              status: check.ok ? 'healthy' : 'error',
+              error: check.ok ? null : (check.error || 'Verification failed'),
+              enabled: doc.gongEnabled === true,
+              connectedAt: doc.gong.connectedAt || null,
+              connectedBy: doc.gong.connectedBy || null,
+            }
+          } catch (e) {
+            result.gong = {
+              status: 'error',
+              error: e?.message || 'Connection failed',
+              enabled: doc.gongEnabled === true,
+              connectedAt: doc.gong.connectedAt || null,
+              connectedBy: doc.gong.connectedBy || null,
+            }
+          }
+        } else {
+          result.gong = { status: 'not_configured' }
+        }
+
+        return handleCORS(NextResponse.json(result))
+      } catch (error) {
+        console.error('Integration health check error:', error?.message)
+        return handleCORS(NextResponse.json({ error: 'Health check failed.' }, { status: 500 }))
+      }
+    }
+
     if (route === '/crm/deals' || route === '/crm/deal-context' || route === '/crm/log-practice') {
       try {
         const authedUser = await getAuthedUser()
@@ -3875,6 +3950,88 @@ Evaluate the sales rep's performance and return JSON with:
       } catch (error) {
         console.error('Audit logs GET error:', error)
         return handleCORS(NextResponse.json({ error: 'Failed to load audit logs.' }, { status: 500 }))
+      }
+    }
+
+    // GET /api/admin/audit-logs/export — download audit logs as CSV or JSON
+    // Manager-only, org-scoped, capped at 10 000 rows.
+    // CSV cells are sanitised against formula injection (leading =, +, -, @, |).
+    if (route === '/admin/audit-logs/export' && method === 'GET') {
+      try {
+        const authedUser = await getAuthedUser()
+        if (!authedUser) return handleCORS(NextResponse.json({ error: 'Unauthorized' }, { status: 401 }))
+        if (authedUser.role !== 'manager') return handleCORS(NextResponse.json({ error: 'Forbidden' }, { status: 403 }))
+        const orgId = authedUser.orgId
+        if (!orgId) return handleCORS(NextResponse.json({ error: 'Unable to determine organization' }, { status: 400 }))
+        const db = await getDb()
+        const rlRes = await enforceRateLimit(request, db, authedUser.email, 'adminRead')
+        if (rlRes) return handleCORS(rlRes)
+
+        const url = new URL(request.url)
+        const format = (url.searchParams.get('format') || 'csv').toLowerCase()
+        if (format !== 'csv' && format !== 'json') {
+          return handleCORS(NextResponse.json({ error: 'format must be csv or json' }, { status: 400 }))
+        }
+        const days = Math.min(730, Math.max(1, parseInt(url.searchParams.get('days') || '90', 10)))
+        const maxRows = Math.min(10000, Math.max(1, parseInt(url.searchParams.get('limit') || '10000', 10)))
+        const actionFilter = sanitize(url.searchParams.get('action')) || null
+
+        const since = new Date(Date.now() - days * 86400000).toISOString()
+        const query = { orgId, createdAt: { $gte: since } }
+        if (actionFilter) query.action = actionFilter
+
+        const logs = await db.collection('auditLogs')
+          .find(query)
+          .sort({ createdAt: -1 })
+          .limit(maxRows)
+          .maxTimeMS(HEAVY_QUERY_TIMEOUT_MS)
+          .toArray()
+
+        if (format === 'json') {
+          const body = JSON.stringify({ exported: new Date().toISOString(), count: logs.length, logs }, null, 2)
+          return handleCORS(new NextResponse(body, {
+            status: 200,
+            headers: {
+              'Content-Type': 'application/json',
+              'Content-Disposition': `attachment; filename="audit-logs-${orgId.slice(0,8)}-${new Date().toISOString().slice(0,10)}.json"`,
+            },
+          }))
+        }
+
+        // CSV export with formula-injection protection
+        const escapeCsvCell = (val) => {
+          if (val == null) return ''
+          let s = String(val)
+          // Neutralise formula-injection characters at the start of a cell
+          if (/^[=+\-@|]/.test(s)) s = "'" + s
+          // Standard CSV escaping: quote if it contains comma, newline, or double-quote
+          if (/[",\n\r]/.test(s)) return '"' + s.replace(/"/g, '""') + '"'
+          return s
+        }
+
+        const csvHeaders = ['timestamp', 'action', 'actor', 'ip', 'details']
+        const csvRows = [csvHeaders.join(',')]
+        for (const log of logs) {
+          csvRows.push([
+            escapeCsvCell(log.createdAt),
+            escapeCsvCell(log.action),
+            escapeCsvCell(log.actorEmail),
+            escapeCsvCell(log.ip),
+            escapeCsvCell(JSON.stringify(log.details || {})),
+          ].join(','))
+        }
+
+        const csvBody = csvRows.join('\n')
+        return handleCORS(new NextResponse(csvBody, {
+          status: 200,
+          headers: {
+            'Content-Type': 'text/csv; charset=utf-8',
+            'Content-Disposition': `attachment; filename="audit-logs-${orgId.slice(0,8)}-${new Date().toISOString().slice(0,10)}.csv"`,
+          },
+        }))
+      } catch (error) {
+        console.error('Audit logs export error:', error)
+        return handleCORS(NextResponse.json({ error: 'Failed to export audit logs.' }, { status: 500 }))
       }
     }
 
