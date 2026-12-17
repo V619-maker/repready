@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
+import Image from 'next/image';
 import { useUser } from '@clerk/nextjs';
 import { useConversation, ConversationProvider } from '@elevenlabs/react';
 
@@ -742,7 +743,7 @@ let boardroomScoreResultId = null;
           <div className="border border-white/5 bg-[#0a0a0a] hover:border-[#22D3EE]/40 transition-all flex flex-col group">
             <div className="p-8 flex gap-6 flex-1">
               <div className="w-24 h-32 shrink-0 border border-white/10 overflow-hidden">
-                <img src="/Richard.png" alt="Richard Vance" className="w-full h-full object-cover grayscale group-hover:grayscale-0 transition-all duration-500" />
+                <Image src="/Richard.png" alt="Richard Vance" width={96} height={128} className="w-full h-full object-cover grayscale group-hover:grayscale-0 transition-all duration-500" />
               </div>
               <div className="flex flex-col justify-center">
                 <h2 className="text-2xl font-bold text-white uppercase tracking-tight">Richard Vance</h2>
@@ -766,7 +767,7 @@ let boardroomScoreResultId = null;
           <div className="border border-white/5 bg-[#0a0a0a] hover:border-[#22D3EE]/40 transition-all flex flex-col group">
             <div className="p-8 flex gap-6 flex-1">
               <div className="w-24 h-32 shrink-0 border border-white/10 overflow-hidden">
-                <img src="/Sandra.png" alt="Sandra Chen" className="w-full h-full object-cover grayscale group-hover:grayscale-0 transition-all duration-500" />
+                <Image src="/Sandra.png" alt="Sandra Chen" width={96} height={128} className="w-full h-full object-cover grayscale group-hover:grayscale-0 transition-all duration-500" />
               </div>
               <div className="flex flex-col justify-center">
                 <h2 className="text-2xl font-bold text-white uppercase tracking-tight">Sandra Chen</h2>

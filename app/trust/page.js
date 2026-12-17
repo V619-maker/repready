@@ -4,6 +4,18 @@ export const metadata = {
   title: 'Trust & Compliance — RepReady',
   description: 'How RepReady protects your data: residency, retention, consent, sub-processors, and security practices.',
   alternates: { canonical: 'https://repready.site/trust' },
+  openGraph: {
+    type: 'website',
+    url: 'https://repready.site/trust',
+    title: 'Trust & Compliance — RepReady',
+    description: 'Data residency, retention, consent, sub-processors, and security practices at RepReady.',
+    siteName: 'RepReady',
+  },
+  twitter: {
+    card: 'summary',
+    title: 'Trust & Compliance — RepReady',
+    description: 'Data residency, retention, consent, sub-processors, and security practices at RepReady.',
+  },
 }
 
 const FONT_DISPLAY = "'Newsreader', Georgia, 'Times New Roman', serif";

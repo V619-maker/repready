@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { runTask as runKeepalive } from '@/app/api/cron/db-keepalive/route'
 import { runTask as runPurge } from '@/app/api/cron/purge-conversations/route'
+import { logger } from '@/lib/logger.mjs'
 
 // Maintenance dispatcher — consolidates db-keepalive and purge-conversations
 // into a single cron endpoint to fit Vercel Hobby's 2-cron limit.
@@ -26,7 +27,7 @@ export async function GET(request) {
   try {
     results.keepalive = await runKeepalive()
   } catch (err) {
-    console.error('[maintenance] keepalive crashed:', err)
+    logger.error('Maintenance keepalive crashed', { task: 'keepalive', error: err.message, stack: err.stack })
     results.keepalive = { ok: false, error: String(err) }
   }
 
@@ -34,7 +35,7 @@ export async function GET(request) {
   try {
     results.purge = await runPurge()
   } catch (err) {
-    console.error('[maintenance] purge crashed:', err)
+    logger.error('Maintenance purge crashed', { task: 'purge', error: err.message, stack: err.stack })
     results.purge = { error: String(err) }
   }
 

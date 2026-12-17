@@ -821,6 +821,31 @@ async function handleRouteInternal(request, { params }) {
   const method = request.method
 
   try {
+    // ── Global rate limit (safety net for ALL endpoints) ─────────────
+    // This catches any endpoint that doesn't have its own tighter limit.
+    // Skips health-check routes (/root, /) to avoid blocking uptime monitors.
+    if (route !== '/root' && route !== '/') {
+      try {
+        const globalDb = await getDb()
+        const globalIp = getCallerIp(request)
+        // Try to get authed user for per-user limiting; fall back to IP
+        let globalKey = globalIp
+        let globalCategory = 'globalUnauthed'
+        try {
+          const globalEmail = await getAuthedEmail()
+          if (globalEmail) {
+            globalKey = globalEmail
+            globalCategory = 'global'
+          }
+        } catch { /* unauthed — use IP */ }
+        const globalRl = await enforceRateLimit(request, globalDb, globalKey, globalCategory)
+        if (globalRl) return handleCORS(globalRl)
+      } catch (err) {
+        // Rate limit infrastructure failure should not block requests — log and continue
+        console.warn(JSON.stringify({ level: 'warn', msg: 'global-rate-limit infra error', error: err?.message, route }))
+      }
+    }
+
     // Root endpoint
     if ((route === '/root' || route === '/') && method === 'GET') {
       return handleCORS(NextResponse.json({ message: "RepReady API" }))
@@ -1156,7 +1181,10 @@ Evaluate the sales rep's performance and return JSON with:
         company: value.company,
         difficulty: value.difficulty
       }))
-      return handleCORS(NextResponse.json(personas))
+      const res = NextResponse.json(personas)
+      // Static data — cache aggressively at CDN, revalidate in background
+      res.headers.set('Cache-Control', 'public, s-maxage=3600, stale-while-revalidate=86400')
+      return handleCORS(res)
     }
 
     // ============================================

@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { runTask as runSyncDeals } from '@/app/api/cron/sync-deal-outcomes/route'
 import { runTask as runReminders } from '@/app/api/cron/practice-reminders/route'
+import { logger } from '@/lib/logger.mjs'
 
 // Business dispatcher — consolidates sync-deal-outcomes and practice-reminders
 // into a single cron endpoint to fit Vercel Hobby's 2-cron limit.
@@ -26,7 +27,7 @@ export async function GET(request) {
   try {
     results.syncDeals = await runSyncDeals()
   } catch (err) {
-    console.error('[business] sync-deal-outcomes crashed:', err)
+    logger.error('Business cron sync-deal-outcomes crashed', { task: 'sync-deal-outcomes', error: err.message, stack: err.stack })
     results.syncDeals = { error: String(err) }
   }
 
@@ -34,7 +35,7 @@ export async function GET(request) {
   try {
     results.reminders = await runReminders()
   } catch (err) {
-    console.error('[business] practice-reminders crashed:', err)
+    logger.error('Business cron practice-reminders crashed', { task: 'practice-reminders', error: err.message, stack: err.stack })
     results.reminders = { error: String(err) }
   }
 
