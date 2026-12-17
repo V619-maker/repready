@@ -2,6 +2,18 @@ export const metadata = {
   title: 'Terms of Service — RepReady',
   description: 'RepReady terms of service. Your agreement with RepReady.',
   alternates: { canonical: 'https://repready.site/terms' },
+  openGraph: {
+    type: 'website',
+    url: 'https://repready.site/terms',
+    title: 'Terms of Service — RepReady',
+    description: 'Your agreement with RepReady. Terms governing use of the platform.',
+    siteName: 'RepReady',
+  },
+  twitter: {
+    card: 'summary',
+    title: 'Terms of Service — RepReady',
+    description: 'Your agreement with RepReady. Terms governing use of the platform.',
+  },
 }
 
 export default function TermsPage() {
