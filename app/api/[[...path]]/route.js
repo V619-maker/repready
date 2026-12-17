@@ -3896,7 +3896,11 @@ Evaluate the sales rep's performance and return JSON with:
             orgId,
             orgName: doc?.orgName || orgId,
             practiceRequirements: doc?.practiceRequirements || { minSessionsPerWeek: 0, minScore: 0 },
-            features: doc?.features || { benchmarksEnabled: true, coachingEnabled: true, correlationEnabled: true, assignmentsEnabled: true, lmsEnabled: true },
+            features: {
+              benchmarksEnabled: true, coachingEnabled: true, correlationEnabled: true,
+              assignmentsEnabled: true, lmsEnabled: true, scoreOnlyMode: false,
+              ...(doc?.features || {}),
+            },
             createdAt: doc?.createdAt || null,
             updatedAt: doc?.updatedAt || null,
           }))
@@ -3924,6 +3928,7 @@ Evaluate the sales rep's performance and return JSON with:
               correlationEnabled: body.features.correlationEnabled !== false,
               assignmentsEnabled: body.features.assignmentsEnabled !== false,
               lmsEnabled: body.features.lmsEnabled !== false,
+              scoreOnlyMode: body.features.scoreOnlyMode === true,
             }
           }
 
@@ -4357,11 +4362,18 @@ Evaluate the sales rep's performance and return JSON with:
         const { weightedScore, criteria, criteriaSource, orgIdReceived, ...analyst } = await scoreTranscript(transcript, 'real-call', record.orgId)
         const executiveSummary = await generateExecutiveSummary(analyst, weightedScore, criteria, transcript)
 
-        await dbMutate('realCalls', 'updateOne', { id }, {
-          $set: {
+        // Score-only privacy toggle (Sprint 119): when scoreOnlyMode is enabled
+        // for the org, strip transcript data from the record after scoring. The
+        // scores, grade, verdict and evidence summaries remain; only the raw
+        // transcript, utterances and pastedLines are removed. This satisfies
+        // enterprise privacy requirements where orgs want scoring insights
+        // without retaining verbatim call recordings.
+        const orgSettingsDoc = await dbQuery('orgSettings', { _id: record.orgId }, { one: true, label: 'orgSettings.scoreOnly' })
+        const scoreOnlyMode = orgSettingsDoc?.features?.scoreOnlyMode === true
+
+        const scoredFields = {
             status: 'scored',
             repLabel,
-            transcript,
             finalScore: weightedScore,
             procurementScore: analyst.procurementScore,
             enablementScore: analyst.enablementScore,
@@ -4369,10 +4381,6 @@ Evaluate the sales rep's performance and return JSON with:
             criteria,
             grade: executiveSummary.grade,
             verdict: executiveSummary.verdict,
-            // whatYouDidRight/Wrong/oneThingToFixNext are unchanged flat strings
-            // (Sprint 51) — the *Evidence siblings are additive, so a document
-            // written before this sprint simply lacks them, and old readers of
-            // just the string fields keep working exactly as before.
             whatYouDidRight: executiveSummary.whatYouDidRight,
             whatYouDidRightEvidence: executiveSummary.whatYouDidRightEvidence,
             whatYouDidWrong: executiveSummary.whatYouDidWrong,
@@ -4380,9 +4388,20 @@ Evaluate the sales rep's performance and return JSON with:
             oneThingToFixNext: executiveSummary.oneThingToFixNext,
             oneThingToFixNextEvidence: executiveSummary.oneThingToFixNextEvidence,
             analysts: executiveSummary.analysts,
-            scoredAt: new Date().toISOString()
-          }
-        })
+            scoredAt: new Date().toISOString(),
+        }
+
+        if (scoreOnlyMode) {
+          // Write scores and strip transcript data in one atomic update
+          await dbMutate('realCalls', 'updateOne', { id }, {
+            $set: { ...scoredFields, transcriptRedacted: true },
+            $unset: { transcript: '', utterances: '', pastedLines: '' },
+          })
+        } else {
+          await dbMutate('realCalls', 'updateOne', { id }, {
+            $set: { ...scoredFields, transcript },
+          })
+        }
 
         const scoredRecord = await dbQuery('realCalls', { id }, { one: true, label: 'realCalls.confirmSpeaker' })
         return handleCORS(NextResponse.json(scoredRecord))
