@@ -2,6 +2,18 @@ export const metadata = {
   title: 'Privacy Policy — RepReady',
   description: 'RepReady privacy policy. How we collect, use, and protect your data.',
   alternates: { canonical: 'https://repready.site/privacy' },
+  openGraph: {
+    type: 'website',
+    url: 'https://repready.site/privacy',
+    title: 'Privacy Policy — RepReady',
+    description: 'How RepReady collects, uses, and protects your data.',
+    siteName: 'RepReady',
+  },
+  twitter: {
+    card: 'summary',
+    title: 'Privacy Policy — RepReady',
+    description: 'How RepReady collects, uses, and protects your data.',
+  },
 }
 
 export default function PrivacyPage() {
