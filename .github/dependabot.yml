@@ -15,3 +15,6 @@ updates:
       # Paddle SDK — never touch without flagging
       - dependency-name: "@paddle/*"
       - dependency-name: "paddle-*"
+      # Tailwind CSS v4 requires full CSS/PostCSS migration
+      - dependency-name: "tailwindcss"
+        update-types: ["version-update:semver-major"]
