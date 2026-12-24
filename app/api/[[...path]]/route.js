@@ -3,7 +3,9 @@ import { NextResponse } from 'next/server'
 import { createGoogleGenerativeAI } from '@ai-sdk/google'
 import { generateObject } from 'ai'
 import { z } from 'zod'
-import { getDb as getDbFromLib, dbRead, dbWrite, dbQuery, dbMutate } from '@/lib/db.mjs'
+import { getDb as getDbFromLib, dbRead, dbWrite, dbQuery, dbMutate, resolveTenantId } from '@/lib/db.mjs'
+import { decryptDoc } from '@/lib/crypto.mjs'
+import { deriveLegacyOrgId } from '@/lib/tenancy.mjs'
 import { handleApiError, ApiError, ErrorCode, errorResponse } from '@/lib/api-error.mjs'
 import dns from 'node:dns/promises'
 import { clerkClient } from '@clerk/nextjs/server'
@@ -1258,7 +1260,8 @@ Evaluate the sales rep's performance and return JSON with:
                   invalidScoreResultError.reason = 'consumed_without_session'
                   throw invalidScoreResultError
                 }
-                // TODO(Sprint-107): decryptDoc(existingSession, 'sessions') once crypto.mjs is wired
+                const tid = resolveTenantId('sessions', existingSession)
+                if (tid) await decryptDoc(existingSession, 'sessions', tid, getDb)
                 canonicalSession = existingSession
                 console.info('Canonical session save idempotent retry', {
                   userEmail: authedUser.email,
@@ -1279,6 +1282,7 @@ Evaluate the sales rep's performance and return JSON with:
                 id: uuidv4(),
                 userEmail: authedUser.email,
                 orgId,
+                workspaceId: authedUser.workspaceId,
                 persona: body.persona || '',
                 finalScore: scoreResult.finalScore,
                 verdict: body.scorecard?.verdict || body.verdict || '',
@@ -1291,6 +1295,9 @@ Evaluate the sales rep's performance and return JSON with:
                 enablementScore: scoreResult.enablementScore,
                 dimensions: scoreResult.dimensions,
                 scoreResultId: scoreResult.id,
+                scoringVersion: scoreResult.scoringVersion || SCORING_VERSION,
+                modelId: scoreResult.modelId || SCORING_MODEL_ID,
+                criteriaFingerprint: scoreResult.criteriaFingerprint || null,
                 consentGiven: body.consentGiven ?? null,
                 consentTimestamp: body.consentTimestamp ?? null,
                 crmDealId: body.crmDealId || null,
@@ -1377,6 +1384,7 @@ Evaluate the sales rep's performance and return JSON with:
   id: uuidv4(),
   userEmail: authedUser.email,
   orgId,
+  workspaceId: authedUser.workspaceId,
   persona: body.persona || '',
   finalScore: body.finalScore || 0,
   verdict: body.scorecard?.verdict || body.verdict || '',
@@ -1819,7 +1827,7 @@ Evaluate the sales rep's performance and return JSON with:
         if (!authedEmail) {
           return handleCORS(NextResponse.json({ error: "Unauthorized" }, { status: 401 }))
         }
-        const orgId = authedEmail.split('@')[1] || null
+        const orgId = deriveLegacyOrgId(authedEmail)
         const criteria = await getCriteriaForOrg(orgId)
         return handleCORS(NextResponse.json({ orgId, criteria }))
       } catch (error) {
@@ -1997,13 +2005,12 @@ Evaluate the sales rep's performance and return JSON with:
         const col = db.collection('productDocs')
 
         if (method === 'GET') {
-          const docs = await dbRead(
-            async (db) => db.collection('productDocs')
-              .find({ workspaceId }, { projection: { _id: 0, id: 1, name: 1, chars: 1, uploadedAt: 1 } })
-              .sort({ uploadedAt: -1 })
-              .maxTimeMS(DEFAULT_QUERY_TIMEOUT_MS).toArray(),
-            'productDocs.list'
-          )
+          const docs = await dbQuery('productDocs', { workspaceId }, {
+            projection: { _id: 0, id: 1, name: 1, chars: 1, uploadedAt: 1 },
+            sort: { uploadedAt: -1 },
+            timeoutMs: DEFAULT_QUERY_TIMEOUT_MS,
+            label: 'productDocs.list',
+          })
           const useInPracticeCalls = (await dbQuery('workspaceSettings', { _id: workspaceId }, { one: true, label: 'productDocs.useFlag' }))?.useProductDocs === true
           return handleCORS(NextResponse.json({
             workspaceKind: authedUser.isPersonalWorkspace ? 'personal' : 'company',
@@ -2254,12 +2261,11 @@ Evaluate the sales rep's performance and return JSON with:
         if (settings?.useProductDocs !== true) {
           return handleCORS(NextResponse.json({ enabled: false, productContext: NO_PRODUCT_CONTEXT }))
         }
-        const docs = await dbRead(
-          async (db) => db.collection('productDocs')
-            .find({ workspaceId }, { projection: { _id: 0, name: 1, text: 1, uploadedAt: 1 } })
-            .maxTimeMS(DEFAULT_QUERY_TIMEOUT_MS).toArray(),
-          'productContext.docs'
-        )
+        const docs = await dbQuery('productDocs', { workspaceId }, {
+          projection: { _id: 0, name: 1, text: 1, uploadedAt: 1 },
+          timeoutMs: DEFAULT_QUERY_TIMEOUT_MS,
+          label: 'productContext.docs',
+        })
         const productContext = buildProductContext(docs)
         return handleCORS(NextResponse.json({ enabled: productContext !== NO_PRODUCT_CONTEXT, productContext }))
       } catch (error) {
@@ -3181,6 +3187,7 @@ Evaluate the sales rep's performance and return JSON with:
         const record = {
           id: uuidv4(),
           orgId,
+          workspaceId,
           userEmail: authedUser.email,
           createdAt: new Date().toISOString(),
           source: 'gong',
@@ -3917,6 +3924,9 @@ Evaluate the sales rep's performance and return JSON with:
         const authedUser = await getAuthedUser()
         if (!authedUser) return handleCORS(NextResponse.json({ error: 'Unauthorized' }, { status: 401 }))
         if (authedUser.role !== 'manager') return handleCORS(NextResponse.json({ error: 'Forbidden' }, { status: 403 }))
+        if (authedUser.isPersonalWorkspace) {
+          return handleCORS(NextResponse.json({ error: 'Retention enforcement requires a company organization.' }, { status: 400 }))
+        }
         const orgId = authedUser.orgId
         if (!orgId) return handleCORS(NextResponse.json({ error: 'Unable to determine organization' }, { status: 400 }))
         const db = await getDb()
@@ -3961,6 +3971,9 @@ Evaluate the sales rep's performance and return JSON with:
         const authedUser = await getAuthedUser()
         if (!authedUser) return handleCORS(NextResponse.json({ error: 'Unauthorized' }, { status: 401 }))
         if (authedUser.role !== 'manager') return handleCORS(NextResponse.json({ error: 'Forbidden' }, { status: 403 }))
+        if (authedUser.isPersonalWorkspace) {
+          return handleCORS(NextResponse.json({ error: 'Retention enforcement requires a company organization.' }, { status: 400 }))
+        }
         const orgId = authedUser.orgId
         if (!orgId) return handleCORS(NextResponse.json({ error: 'Unable to determine organization' }, { status: 400 }))
         const db = await getDb()
@@ -3988,7 +4001,9 @@ Evaluate the sales rep's performance and return JSON with:
           .toArray()
 
         if (format === 'json') {
-          insertAuditLog(db, 'audit_logs.exported', authedUser, { format, days, rows: logs.length })
+          await insertAuditLog(db, 'audit_logs.exported', {
+            email: authedUser.email, orgId, ip: getCallerIp(request),
+          }, { format, days, rows: logs.length })
           const body = JSON.stringify({ exported: new Date().toISOString(), count: logs.length, logs }, null, 2)
           return handleCORS(new NextResponse(body, {
             status: 200,
@@ -4025,7 +4040,9 @@ Evaluate the sales rep's performance and return JSON with:
         const csvBody = csvRows.join('\n')
 
         // Best-effort audit entry for the export itself
-        insertAuditLog(db, 'audit_logs.exported', authedUser, { format, days, rows: logs.length })
+        await insertAuditLog(db, 'audit_logs.exported', {
+          email: authedUser.email, orgId, ip: getCallerIp(request),
+        }, { format, days, rows: logs.length })
 
         return handleCORS(new NextResponse(csvBody, {
           status: 200,
@@ -4046,6 +4063,9 @@ Evaluate the sales rep's performance and return JSON with:
         const authedUser = await getAuthedUser()
         if (!authedUser) return handleCORS(NextResponse.json({ error: 'Unauthorized' }, { status: 401 }))
         if (authedUser.role !== 'manager') return handleCORS(NextResponse.json({ error: 'Forbidden' }, { status: 403 }))
+        if (authedUser.isPersonalWorkspace) {
+          return handleCORS(NextResponse.json({ error: 'Retention enforcement requires a company organization.' }, { status: 400 }))
+        }
         const orgId = authedUser.orgId
         if (!orgId) return handleCORS(NextResponse.json({ error: 'Unable to determine organization' }, { status: 400 }))
         const db = await getDb()
@@ -4144,6 +4164,9 @@ Evaluate the sales rep's performance and return JSON with:
         const authedUser = await getAuthedUser()
         if (!authedUser) return handleCORS(NextResponse.json({ error: 'Unauthorized' }, { status: 401 }))
         if (authedUser.role !== 'manager') return handleCORS(NextResponse.json({ error: 'Forbidden' }, { status: 403 }))
+        if (authedUser.isPersonalWorkspace) {
+          return handleCORS(NextResponse.json({ error: 'Retention enforcement requires a company organization.' }, { status: 400 }))
+        }
         const orgId = authedUser.orgId
         if (!orgId) return handleCORS(NextResponse.json({ error: 'Unable to determine organization' }, { status: 400 }))
         const db = await getDb()
@@ -4172,9 +4195,10 @@ Evaluate the sales rep's performance and return JSON with:
           const sessionsCount = await dbQuery('sessions',
             { orgId, createdAt: { $lt: sessionsCutoff.toISOString() } },
             { count: true, label: 'retention.sessions.dryRun' })
+          // skipScopeCheck: realCalls primary scope is userEmail, but org retention purges by verified orgId
           const realCallsCount = await dbQuery('realCalls',
             { orgId, createdAt: { $lt: realCallsCutoff.toISOString() } },
-            { count: true, label: 'retention.realCalls.dryRun' })
+            { count: true, skipScopeCheck: true, label: 'retention.realCalls.dryRun' })
           results.sessions = { wouldDelete: sessionsCount, cutoff: sessionsCutoff.toISOString() }
           results.realCalls = { wouldDelete: realCallsCount, cutoff: realCallsCutoff.toISOString() }
         } else {
@@ -4182,7 +4206,8 @@ Evaluate the sales rep's performance and return JSON with:
           const sessionsDeleted = await dbMutate('sessions', 'deleteMany',
             { orgId, createdAt: { $lt: sessionsCutoff.toISOString() } })
           const realCallsDeleted = await dbMutate('realCalls', 'deleteMany',
-            { orgId, createdAt: { $lt: realCallsCutoff.toISOString() } })
+            { orgId, createdAt: { $lt: realCallsCutoff.toISOString() } },
+            null, { skipScopeCheck: true })
           results.sessions = { deleted: sessionsDeleted?.deletedCount || 0, cutoff: sessionsCutoff.toISOString() }
           results.realCalls = { deleted: realCallsDeleted?.deletedCount || 0, cutoff: realCallsCutoff.toISOString() }
 
@@ -4218,6 +4243,9 @@ Evaluate the sales rep's performance and return JSON with:
         const authedUser = await getAuthedUser()
         if (!authedUser) return handleCORS(NextResponse.json({ error: 'Unauthorized' }, { status: 401 }))
         if (authedUser.role !== 'manager') return handleCORS(NextResponse.json({ error: 'Forbidden' }, { status: 403 }))
+        if (authedUser.isPersonalWorkspace) {
+          return handleCORS(NextResponse.json({ error: 'Retention enforcement requires a company organization.' }, { status: 400 }))
+        }
         const orgId = authedUser.orgId
         if (!orgId) return handleCORS(NextResponse.json({ error: 'Unable to determine organization' }, { status: 400 }))
         const db = await getDb()
@@ -4415,6 +4443,7 @@ Evaluate the sales rep's performance and return JSON with:
           const record = {
             id: uuidv4(),
             orgId,
+            workspaceId: authedUser.workspaceId,
             userEmail: authedUser.email,
             createdAt: new Date().toISOString()
           }
@@ -4474,6 +4503,7 @@ Evaluate the sales rep's performance and return JSON with:
         const record = {
           id: uuidv4(),
           orgId,
+          workspaceId: authedUser.workspaceId,
           userEmail: authedUser.email,
           createdAt: new Date().toISOString()
         }
@@ -4802,6 +4832,7 @@ if (route === '/boardroom' && method === 'POST') {
         id: uuidv4(),
         userEmail: authedUser.email,
         orgId,
+        workspaceId: authedUser.workspaceId,
         persona,
         source: EVALUATION_SOURCE_PRACTICE,
         transcriptHash: hashTranscript(transcript),
@@ -6557,14 +6588,13 @@ if (route === '/boardroom' && method === 'POST') {
             ...dimensionImpact.map(d => `${d.label},${d.avgScoreWonDeals ?? ''},${d.avgScoreLostDeals ?? ''},${d.scoreDiff ?? ''}`)
           ]
           const csvContent = csvLines.join('\n')
-          return new Response(csvContent, {
+          return handleCORS(new NextResponse(csvContent, {
             status: 200,
             headers: {
               'Content-Type': 'text/csv',
               'Content-Disposition': `attachment; filename="repready-roi-report-${range}d.csv"`,
-              'Access-Control-Allow-Origin': '*'
             }
-          })
+          }))
         }
 
         return handleCORS(NextResponse.json(correlationData))
@@ -6639,7 +6669,7 @@ if (route === '/boardroom' && method === 'POST') {
           return handleCORS(NextResponse.json({ hasHistory: false }))
         }
 
-        const orgId = authedEmail.split('@')[1] || null
+        const orgId = deriveLegacyOrgId(authedEmail)
         const criteria = await getCriteriaForOrg(orgId)
 
         const sessionLines = sessions.map(s => {
