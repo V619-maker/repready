@@ -98,11 +98,11 @@ export async function runTask() {
       .toArray()
 
     if (!assignments.length) {
-      return NextResponse.json({
+      return {
         checked: 0,
         reminded: 0,
         message: 'No assignments need reminders today',
-      })
+      }
     }
 
     // Group assignments by orgId so we can look up workspace integrations once

@@ -73,10 +73,7 @@ export async function runTask() {
 
       if (!res.ok) {
         const errText = await res.text()
-        return NextResponse.json(
-          { error: 'Failed to list conversations from ElevenLabs', status: res.status, detail: errText },
-          { status: 502 }
-        )
+        return { error: 'Failed to list conversations from ElevenLabs', status: res.status, detail: errText }
       }
 
       const data = await res.json()

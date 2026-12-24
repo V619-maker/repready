@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { getDb, dbQuery } from '@/lib/db.mjs'
+import { getDb, dbQuery, dbMutate } from '@/lib/db.mjs'
 import { getCrmAdapter, openCrmSession } from '@/lib/crm.mjs'
 
 // CRM Deal-Outcome Feedback Loop (Phase 2, Item 4)
@@ -51,13 +51,17 @@ export async function runTask() {
         // Find sessions tagged with a CRM deal that don't yet have a resolved
         // outcome (dealOutcome is absent or 'open'). We process up to 200 per
         // workspace per run to stay within Vercel's 10-second hobby timeout.
-        // Cron: sessions scoped by workspaceId (not orgId) — skipScopeCheck for system query
+        // Match both new sessions (workspaceId stamped) and legacy sessions (orgId === workspaceId)
         const sessions = await dbQuery('sessions', {
-            workspaceId,
             crmDealId: { $exists: true, $ne: null },
-            $or: [
-              { dealOutcome: { $exists: false } },
-              { dealOutcome: 'open' },
+            $and: [
+              { $or: [{ workspaceId }, { orgId: workspaceId }] },
+              {
+                $or: [
+                  { dealOutcome: { $exists: false } },
+                  { dealOutcome: 'open' },
+                ],
+              },
             ],
           }, { projection: { _id: 1, crmDealId: 1, userEmail: 1 }, limit: 200, skipScopeCheck: true, label: 'cron.syncDeals.sessions' })
 
@@ -115,7 +119,7 @@ export async function runTask() {
             if (outcome === 'open') continue
 
             const sessionIds = dealIdToSessions[dealId].sessions
-            const updateResult = await db.collection('sessions').updateMany(
+            const updateResult = await dbMutate('sessions', 'updateMany',
               { _id: { $in: sessionIds } },
               {
                 $set: {
@@ -125,7 +129,8 @@ export async function runTask() {
                   dealStage: stage,
                   dealOutcomeSyncedAt: new Date().toISOString(),
                 },
-              }
+              },
+              { skipScopeCheck: true, label: 'cron.syncDeals.updateOutcome' }
             )
             results.outcomesWritten += updateResult.modifiedCount
           }

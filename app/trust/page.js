@@ -111,7 +111,7 @@ export default function TrustPage() {
 
           <section>
             <h2 style={heading}>Audit Logging</h2>
-            <p style={body}>All administrative actions — role changes, feature flag updates, retention policy changes, data deletions, and settings modifications — are recorded in <strong style={strong}>tamper-evident, append-only audit logs</strong>, scoped to each organization. Audit logs are retained for 2 years and can be exported in CSV or JSON format by organization managers for compliance review. <span style={badge('green')}>Active</span></p>
+            <p style={body}>All administrative actions — role changes, feature flag updates, retention policy changes, data deletions, and settings modifications — are recorded in <strong style={strong}>append-only, immutable audit logs</strong>, scoped to each organization. Audit logs are retained for 2 years and can be exported in CSV or JSON format by organization managers for compliance review. <span style={badge('green')}>Active</span></p>
           </section>
 
           <section>
