@@ -109,25 +109,25 @@
   resolved "https://registry.yarnpkg.com/@date-fns/tz/-/tz-1.5.0.tgz#e9e79b7583f0b1322c53db884a0112551095e3f3"
   integrity sha512-lwYN/vDPeNRULcepoE/LO2Pgx+7/RV+S9ARfbc9lr2DtGkOD7pAiruHvbR1RX3Qyf6ja47EWJDMsNK5vK08DJg==
 
-"@elevenlabs/client@1.24.0":
-  version "1.24.0"
-  resolved "https://registry.yarnpkg.com/@elevenlabs/client/-/client-1.24.0.tgz#a50aa7a8cf9b5d3f89c38b50299b964866d608b6"
-  integrity sha512-CxZzuG19wqZwo/+l3PBd+zExi48iN165dG7334A6Z1/WpwLOsY7V1NQVu96mAsxPwTwu9aAH41QZy0PvpwF0HA==
+"@elevenlabs/client@1.44.0":
+  version "1.44.0"
+  resolved "https://registry.yarnpkg.com/@elevenlabs/client/-/client-1.44.0.tgz#9707d781dc27e54d5b08a4d310ab9d2a9cddfa83"
+  integrity sha512-FYdNmUDBnrFvHboOud3Rp0muyDyuTG5V5JjGZpnHr0+mCwudr/qLJZtPl0ugagmiaG8sP20UWulmL55lcb5Alw==
   dependencies:
-    "@elevenlabs/types" "0.23.0"
-    livekit-client "^2.21.0"
+    "@elevenlabs/types" "0.34.0"
+    livekit-client "^2.26.2"
 
-"@elevenlabs/react@1.15.1":
-  version "1.15.1"
-  resolved "https://registry.yarnpkg.com/@elevenlabs/react/-/react-1.15.1.tgz#9f7cef4ca0887db03f388454e83b0050b1e26fda"
-  integrity sha512-9lY2FdeSq4p5ukMvgEDjGQXDb93u6UjuThT3fjhmawNoMUOJ+Q8QcJ6yRfjzqX+8P5H8AFk4jahFROcyLThv3g==
+"@elevenlabs/react@1.26.6":
+  version "1.26.6"
+  resolved "https://registry.yarnpkg.com/@elevenlabs/react/-/react-1.26.6.tgz#58cbcb62cf402ca918cca4ae43aa9280aeae9c0d"
+  integrity sha512-UiTAJpjUCKhO9sST06dXMk3VgWClWkN1OSdy0A+BjGMp/tX2zXxnJ4txX7zA42MjlZDisrZRvuEYzn5CSPX2VA==
   dependencies:
-    "@elevenlabs/client" "1.24.0"
+    "@elevenlabs/client" "1.44.0"
 
-"@elevenlabs/types@0.23.0":
-  version "0.23.0"
-  resolved "https://registry.yarnpkg.com/@elevenlabs/types/-/types-0.23.0.tgz#a89b55b7bef5bd46ffefad5fd027edcd19102816"
-  integrity sha512-Lutf5CPLcCFmo4PkBA7hNT/UiFD0Pzr0gYadaJIqaOrJ2UEjmCQG+vN82G/PX8C9A+y6ew7cIEgA5jg0xQCTDg==
+"@elevenlabs/types@0.34.0":
+  version "0.34.0"
+  resolved "https://registry.yarnpkg.com/@elevenlabs/types/-/types-0.34.0.tgz#c95c0dd43456850159c71769035a40b4c4d20f0a"
+  integrity sha512-aPz8o+adnBtWEoKTkAd+MO3+1vphyi5J5ECKZ5p+ZQBakARk47UasCKL4ygBWRdUCBx9o/CKKuAvhDl656hKeg==
 
 "@emnapi/runtime@^1.11.3":
   version "1.11.3"
@@ -381,10 +381,10 @@
   resolved "https://registry.yarnpkg.com/@livekit/mutex/-/mutex-1.1.1.tgz#72492b611d55be8130ba2271b7a436d94b1bc6d4"
   integrity sha512-EsshAucklmpuUAfkABPxJNhzj9v2sG7JuzFDL4ML1oJQSV14sqrpTYnsaOudMAw9yOaW53NU3QQTlUQoRs4czw==
 
-"@livekit/protocol@1.54.2":
-  version "1.54.2"
-  resolved "https://registry.yarnpkg.com/@livekit/protocol/-/protocol-1.54.2.tgz#eff7419a041933cde0b77e00f1ace099443fe2c1"
-  integrity sha512-wnzFSGpXhgkKWpzFNIvPkgdPh37L8y+2pyZAE3ohZDX9Z07pePdaKiYnhbpE0juNWyqx92O6wnYLH+W9PnooPA==
+"@livekit/protocol@1.56.0":
+  version "1.56.0"
+  resolved "https://registry.yarnpkg.com/@livekit/protocol/-/protocol-1.56.0.tgz#bb7d0481011368a6f3c83ac551132e40d5234532"
+  integrity sha512-HpC/MAyqfKLXZvQFjrtnQAOl809RUfAARxyThyrgACOvo4hh3oONOidHcwSqCT1MlyHtfWGqK7OnxnFVm93QAg==
   dependencies:
     "@bufbuild/protobuf" "^1.10.0"
 
@@ -2400,13 +2400,13 @@ lines-and-columns@^1.1.6:
   resolved "https://registry.yarnpkg.com/lines-and-columns/-/lines-and-columns-1.2.4.tgz#eca284f75d2965079309dc0ad9255abb2ebc1632"
   integrity sha512-7ylylesZQ/PV29jhEDl3Ufjo6ZX7gCqJr5F7PKrqc93v7fzSymt1BpwEU8nAUXs8qzzvqhbjhK5QZg6Mt/HkBg==
 
-livekit-client@^2.21.0:
-  version "2.26.2"
-  resolved "https://registry.yarnpkg.com/livekit-client/-/livekit-client-2.26.2.tgz#4313770cb0995ae8f77f783cd24380ec174e0ab9"
-  integrity sha512-SfY8Z/chzonpng1fyRxrzBOwJXeOMf2eDdlaTvKa8Bm8E35c8hPEzDCRT2YiUqQr1lWXPFiW3nWTlhrWWB2TjQ==
+livekit-client@^2.26.2:
+  version "2.26.3"
+  resolved "https://registry.yarnpkg.com/livekit-client/-/livekit-client-2.26.3.tgz#dc1304f824ae21180a8a9cfd5e1d06cd144928c0"
+  integrity sha512-KCSbg8+TLPjTMmGRs2orkpnqigpRheJO6l/gBmhjYDfUj6owe2uRi8T9eRUdKpen4uQ5u/Qb+9sZ8ckEvtJ39g==
   dependencies:
     "@livekit/mutex" "1.1.1"
-    "@livekit/protocol" "1.54.2"
+    "@livekit/protocol" "1.56.0"
     "@types/sdp-transform" "^2.15.0"
     events "^3.3.0"
     jose "^6.1.0"
