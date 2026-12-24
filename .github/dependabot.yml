@@ -18,3 +18,6 @@ updates:
       # Tailwind CSS v4 requires full CSS/PostCSS migration
       - dependency-name: "tailwindcss"
         update-types: ["version-update:semver-major"]
+      # pdf-parse v2 requires @napi-rs/canvas (DOMMatrix) and breaks v1 default export
+      - dependency-name: "pdf-parse"
+        update-types: ["version-update:semver-major"]
