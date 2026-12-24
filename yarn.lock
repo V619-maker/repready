@@ -514,13 +514,6 @@
   dependencies:
     "@radix-ui/react-primitive" "2.2.0"
 
-"@radix-ui/react-arrow@1.1.20":
-  version "1.1.20"
-  resolved "https://registry.yarnpkg.com/@radix-ui/react-arrow/-/react-arrow-1.1.20.tgz#e4f368ed71f125f724ec18c3db8a5fc08bef30c7"
-  integrity sha512-hRuxpiY9akpOFe1LBzSXvST2/qzor5POE2cTyWMcvmCrIp+EZhSnQu11ml9+5gS0A0j7OQ0m0uH/v2N3VGDUPw==
-  dependencies:
-    "@radix-ui/react-primitive" "2.2.3"
-
 "@radix-ui/react-arrow@1.1.21":
   version "1.1.21"
   resolved "https://registry.yarnpkg.com/@radix-ui/react-arrow/-/react-arrow-1.1.21.tgz#824c3f7a31efb546fc9f0934c26af584c98360da"
@@ -734,15 +727,6 @@
     "@radix-ui/react-primitive" "2.2.0"
     "@radix-ui/react-use-callback-ref" "1.1.5"
 
-"@radix-ui/react-focus-scope@1.3.4":
-  version "1.3.4"
-  resolved "https://registry.yarnpkg.com/@radix-ui/react-focus-scope/-/react-focus-scope-1.3.4.tgz#d5bc7d6a8307e47797c5fa3a0ba5e3a5dc27f920"
-  integrity sha512-dIPLYWS/3xXyI4ps4gDjKDVvJyrohS0jLNqV+QCZTl7ZwSWvKYI+fq11WTCJvwFCvu7zgI3Zi5k5s36Ay2l1+A==
-  dependencies:
-    "@radix-ui/react-compose-refs" "1.1.7"
-    "@radix-ui/react-primitive" "2.2.3"
-    "@radix-ui/react-use-callback-ref" "1.1.7"
-
 "@radix-ui/react-focus-scope@1.3.5":
   version "1.3.5"
   resolved "https://registry.yarnpkg.com/@radix-ui/react-focus-scope/-/react-focus-scope-1.3.5.tgz#c143f81bc7b4d527a7fda0e57a85160686781757"
@@ -895,21 +879,6 @@
     "@radix-ui/react-use-size" "1.1.5"
     "@radix-ui/rect" "1.1.3"
 
-"@radix-ui/react-popper@1.4.3":
-  version "1.4.3"
-  resolved "https://registry.yarnpkg.com/@radix-ui/react-popper/-/react-popper-1.4.3.tgz#7b2f99a1251aea13f85e9ae8b92de32de200c788"
-  integrity sha512-cI8RKE4rWhxpix1T9Tc6lIHoSi4kGkFsLCtSsEXm4sXZQ1de7q9MfpYEXYeGaZh6X2qImQva8pvK+YLyHD3Bag==
-  dependencies:
-    "@floating-ui/react-dom" "^2.0.0"
-    "@radix-ui/react-arrow" "1.1.20"
-    "@radix-ui/react-compose-refs" "1.1.7"
-    "@radix-ui/react-context" "1.3.2"
-    "@radix-ui/react-primitive" "2.2.3"
-    "@radix-ui/react-use-callback-ref" "1.1.7"
-    "@radix-ui/react-use-layout-effect" "1.1.6"
-    "@radix-ui/react-use-size" "1.1.7"
-    "@radix-ui/utils" "0.0.5"
-
 "@radix-ui/react-popper@1.5.1":
   version "1.5.1"
   resolved "https://registry.yarnpkg.com/@radix-ui/react-popper/-/react-popper-1.5.1.tgz#a0a3a182dfffb2d4e050a602881427e31d83205f"
@@ -932,14 +901,6 @@
   dependencies:
     "@radix-ui/react-primitive" "2.2.0"
     "@radix-ui/react-use-layout-effect" "1.1.4"
-
-"@radix-ui/react-portal@1.2.3":
-  version "1.2.3"
-  resolved "https://registry.yarnpkg.com/@radix-ui/react-portal/-/react-portal-1.2.3.tgz#94f296cb01430b3d38cd0bb9d2b53262f3b4f9e5"
-  integrity sha512-PB+XSGO/f6/Mcp4rNBLUVGwciOr7GsCyC3oM37Kdgd6dv1LmQLm4nk+HqkzaRCxF7oKMU0goyvVLF14TshnNcw==
-  dependencies:
-    "@radix-ui/react-primitive" "2.2.3"
-    "@radix-ui/react-use-layout-effect" "1.1.6"
 
 "@radix-ui/react-portal@1.3.1":
   version "1.3.1"
@@ -1082,29 +1043,29 @@
     "@radix-ui/react-use-layout-effect" "1.1.6"
     "@radix-ui/utils" "0.0.6"
 
-"@radix-ui/react-select@^2.4.4":
-  version "2.4.4"
-  resolved "https://registry.yarnpkg.com/@radix-ui/react-select/-/react-select-2.4.4.tgz#d6a68a2df905719119f5cc60ffa2bd016e1389f5"
-  integrity sha512-TYmbtyBrLuqYojfMNf3T0Fk8cF/VldATC0SyHx/TLgcrjPEiH+crdEBW+ZUOBkFFP7LLeinK37Ck71CSJ8ZibQ==
+"@radix-ui/react-select@^2.5.1":
+  version "2.5.1"
+  resolved "https://registry.yarnpkg.com/@radix-ui/react-select/-/react-select-2.5.1.tgz#e1220ef53f995ce679641f0c05d6e81b5ebb6c80"
+  integrity sha512-TaIRuKAeXdW48Hzgpqlfm5SWL7aL009d9S+CLlFYOSVk7B9T1SOFQENP+EtSo8uf54RKBDcy+BRY5lQb8plP5A==
   dependencies:
-    "@radix-ui/react-collection" "1.2.3"
+    "@radix-ui/react-collection" "1.2.4"
     "@radix-ui/react-compose-refs" "1.1.7"
     "@radix-ui/react-context" "1.3.2"
     "@radix-ui/react-direction" "1.2.2"
-    "@radix-ui/react-dismissable-layer" "1.2.4"
+    "@radix-ui/react-dismissable-layer" "1.2.5"
     "@radix-ui/react-focus-guards" "1.2.2"
-    "@radix-ui/react-focus-scope" "1.3.4"
-    "@radix-ui/react-id" "1.1.6"
-    "@radix-ui/react-popper" "1.4.3"
-    "@radix-ui/react-portal" "1.2.3"
-    "@radix-ui/react-presence" "1.1.13"
-    "@radix-ui/react-primitive" "2.2.3"
-    "@radix-ui/react-slot" "1.5.3"
+    "@radix-ui/react-focus-scope" "1.3.5"
+    "@radix-ui/react-id" "1.1.7"
+    "@radix-ui/react-popper" "1.5.1"
+    "@radix-ui/react-portal" "1.3.1"
+    "@radix-ui/react-presence" "1.1.15"
+    "@radix-ui/react-primitive" "2.2.4"
+    "@radix-ui/react-slot" "1.5.4"
     "@radix-ui/react-use-callback-ref" "1.1.7"
-    "@radix-ui/react-use-controllable-state" "1.3.3"
+    "@radix-ui/react-use-controllable-state" "1.3.4"
     "@radix-ui/react-use-layout-effect" "1.1.6"
-    "@radix-ui/react-visually-hidden" "1.2.16"
-    "@radix-ui/utils" "0.0.5"
+    "@radix-ui/react-visually-hidden" "1.2.17"
+    "@radix-ui/utils" "0.0.6"
     react-remove-scroll "^2.7.2"
 
 "@radix-ui/react-separator@^1.2.4":
@@ -1360,6 +1321,13 @@
   integrity sha512-PHKm/BT45rQgY9w0uCYXO9uny09+ofowxhBUU1h4Kj6IcGfqXH/0Ppb4dVdOvzmJe5Gl7NzrofAsEzaHJVIDhg==
   dependencies:
     "@radix-ui/react-primitive" "2.2.3"
+
+"@radix-ui/react-visually-hidden@1.2.17":
+  version "1.2.17"
+  resolved "https://registry.yarnpkg.com/@radix-ui/react-visually-hidden/-/react-visually-hidden-1.2.17.tgz#6a585a2eb0ac25e0a18cca5705bf14ea6504500b"
+  integrity sha512-U5sFobiuQUcndjgn4yUG6uanqRBPcl4e/ElXXVC+bnwIl+Fdml8eUiXjuD/IJNIkj5xTT0Ex8IG65N30mGuXzg==
+  dependencies:
+    "@radix-ui/react-primitive" "2.2.4"
 
 "@radix-ui/rect@1.1.3":
   version "1.1.3"
