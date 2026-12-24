@@ -2855,10 +2855,10 @@ react-remove-scroll@^2.7.2:
     use-callback-ref "^1.3.3"
     use-sidecar "^1.1.3"
 
-react-resizable-panels@^4.27.3:
-  version "4.27.3"
-  resolved "https://registry.yarnpkg.com/react-resizable-panels/-/react-resizable-panels-4.27.3.tgz#a92eda547e205791413966125d28d7fb96346967"
-  integrity sha512-E5iTHa6Ho6eQNT9bxO5cfpYlBrKQwff/4LL+ZWSkuEaeXwCnnMWNnn0LY8vradwuF/0bV/V+NcJIBie4B44vMw==
+react-resizable-panels@^4.27.6:
+  version "4.27.6"
+  resolved "https://registry.yarnpkg.com/react-resizable-panels/-/react-resizable-panels-4.27.6.tgz#01993bfbfd7fdb2f714003b33d82bfeb21d9c3fd"
+  integrity sha512-EDJa5+6wR5PexavRaAfEShP6cJlYLEuWkTQB/Zx/43Z8iRkq7RZFu/qPtgfiewvOGcMTvV/8PFB9AkMQ46e18w==
 
 react-smooth@^4.0.4:
   version "4.0.4"
