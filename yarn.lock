@@ -1078,7 +1078,7 @@
     "@radix-ui/react-compose-refs" "1.1.7"
     "@radix-ui/utils" "0.0.5"
 
-"@radix-ui/react-slot@1.5.4":
+"@radix-ui/react-slot@1.5.4", "@radix-ui/react-slot@^1.5.3":
   version "1.5.4"
   resolved "https://registry.yarnpkg.com/@radix-ui/react-slot/-/react-slot-1.5.4.tgz#e09227f452571e55dbbdd61f27d6aa6fc7819d0a"
   integrity sha512-S6syyy1ZBPCbkySPhdIPZ+3KrtQbghub6CE8tqioQr91yp7plc14vmv3tz28JPQrVk1mMxu24ypfFQCT5u1tIg==
@@ -1086,17 +1086,18 @@
     "@radix-ui/react-compose-refs" "1.1.7"
     "@radix-ui/utils" "0.0.6"
 
-"@radix-ui/react-switch@^1.2.5":
-  version "1.4.1"
-  resolved "https://registry.yarnpkg.com/@radix-ui/react-switch/-/react-switch-1.4.1.tgz#8337ac095743cf4d06139c49bf075404776c8dc3"
-  integrity sha512-NpBGwc40rY02ZmSvuyeKk0Bvc8ZsNeTMi4qHvJ+ZH4EiYCv0zIXEgdCW4bVdzgIUeP9xxbLJSxKOUfqITYNmkA==
+"@radix-ui/react-switch@^1.4.6":
+  version "1.4.6"
+  resolved "https://registry.yarnpkg.com/@radix-ui/react-switch/-/react-switch-1.4.6.tgz#b3547869408246f6fc9ed684dda08264e306a691"
+  integrity sha512-nfcp9o7Ov4ExMgt3rD7ot9eOjDsny6f968817S2FNYgAoh9WNYVEcVSIilOVl4pUXOC/raWu7Egp4uZ9dMYQ0Q==
   dependencies:
-    "@radix-ui/primitive" "1.2.0"
-    "@radix-ui/react-compose-refs" "1.1.5"
-    "@radix-ui/react-context" "1.3.0"
-    "@radix-ui/react-primitive" "2.2.0"
-    "@radix-ui/react-use-controllable-state" "1.3.0"
-    "@radix-ui/react-use-size" "1.1.5"
+    "@radix-ui/react-compose-refs" "1.1.7"
+    "@radix-ui/react-context" "1.3.2"
+    "@radix-ui/react-primitive" "2.2.4"
+    "@radix-ui/react-use-controllable-state" "1.3.4"
+    "@radix-ui/react-use-is-hydrated" "0.1.5"
+    "@radix-ui/react-use-size" "1.1.8"
+    "@radix-ui/utils" "0.0.6"
 
 "@radix-ui/react-tabs@^1.1.12":
   version "1.2.1"
@@ -1203,6 +1204,15 @@
     "@radix-ui/react-use-layout-effect" "1.1.6"
     "@radix-ui/utils" "0.0.5"
 
+"@radix-ui/react-use-controllable-state@1.3.4":
+  version "1.3.4"
+  resolved "https://registry.yarnpkg.com/@radix-ui/react-use-controllable-state/-/react-use-controllable-state-1.3.4.tgz#9902fd1da46e75498a1c862a8989f141ed341c70"
+  integrity sha512-XdX6TtG8LuSpRZ75rYPGA4TYsbzLumT6pmyc7TF3Bv8CroWeYpeYRoVWCx+MzzGn1RHp4h0kV6xkfCVle1zHmw==
+  dependencies:
+    "@radix-ui/react-use-effect-event" "0.0.7"
+    "@radix-ui/react-use-layout-effect" "1.1.6"
+    "@radix-ui/utils" "0.0.6"
+
 "@radix-ui/react-use-effect-event@0.0.5":
   version "0.0.5"
   resolved "https://registry.yarnpkg.com/@radix-ui/react-use-effect-event/-/react-use-effect-event-0.0.5.tgz#7732a4ae6bc032c7f654e658203df92d3520f8d1"
@@ -1260,6 +1270,13 @@
   version "1.1.7"
   resolved "https://registry.yarnpkg.com/@radix-ui/react-use-size/-/react-use-size-1.1.7.tgz#fd07f60605ff34fb07159f65e6ad9a42fc03bf2d"
   integrity sha512-SVU8lpdEaNRFgItlPb+/jP5EJ9+bFGGlntsHEPipVa2eDWX2am1SFBBJz0gC6ICEApimGOwdgQAPNngPae9/KA==
+  dependencies:
+    "@radix-ui/react-use-layout-effect" "1.1.6"
+
+"@radix-ui/react-use-size@1.1.8":
+  version "1.1.8"
+  resolved "https://registry.yarnpkg.com/@radix-ui/react-use-size/-/react-use-size-1.1.8.tgz#87f5405b75890b4d77cfcc97a925a09e60d1a047"
+  integrity sha512-m2AI3hhM5egcAyoMFwkOGpgeUGzpdqbrNPo+dSIaY7sB2XL2UzVkkdGCiYMNmFduc1q2sotfZLxvz+b1QHLj0Q==
   dependencies:
     "@radix-ui/react-use-layout-effect" "1.1.6"
 
