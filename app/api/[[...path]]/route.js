@@ -3925,7 +3925,7 @@ Evaluate the sales rep's performance and return JSON with:
         if (!authedUser) return handleCORS(NextResponse.json({ error: 'Unauthorized' }, { status: 401 }))
         if (authedUser.role !== 'manager') return handleCORS(NextResponse.json({ error: 'Forbidden' }, { status: 403 }))
         if (authedUser.isPersonalWorkspace) {
-          return handleCORS(NextResponse.json({ error: 'Retention enforcement requires a company organization.' }, { status: 400 }))
+          return handleCORS(NextResponse.json({ error: 'Organization admin controls require a company organization.' }, { status: 400 }))
         }
         const orgId = authedUser.orgId
         if (!orgId) return handleCORS(NextResponse.json({ error: 'Unable to determine organization' }, { status: 400 }))
@@ -3972,7 +3972,7 @@ Evaluate the sales rep's performance and return JSON with:
         if (!authedUser) return handleCORS(NextResponse.json({ error: 'Unauthorized' }, { status: 401 }))
         if (authedUser.role !== 'manager') return handleCORS(NextResponse.json({ error: 'Forbidden' }, { status: 403 }))
         if (authedUser.isPersonalWorkspace) {
-          return handleCORS(NextResponse.json({ error: 'Retention enforcement requires a company organization.' }, { status: 400 }))
+          return handleCORS(NextResponse.json({ error: 'Organization admin controls require a company organization.' }, { status: 400 }))
         }
         const orgId = authedUser.orgId
         if (!orgId) return handleCORS(NextResponse.json({ error: 'Unable to determine organization' }, { status: 400 }))
@@ -4064,7 +4064,7 @@ Evaluate the sales rep's performance and return JSON with:
         if (!authedUser) return handleCORS(NextResponse.json({ error: 'Unauthorized' }, { status: 401 }))
         if (authedUser.role !== 'manager') return handleCORS(NextResponse.json({ error: 'Forbidden' }, { status: 403 }))
         if (authedUser.isPersonalWorkspace) {
-          return handleCORS(NextResponse.json({ error: 'Retention enforcement requires a company organization.' }, { status: 400 }))
+          return handleCORS(NextResponse.json({ error: 'Organization admin controls require a company organization.' }, { status: 400 }))
         }
         const orgId = authedUser.orgId
         if (!orgId) return handleCORS(NextResponse.json({ error: 'Unable to determine organization' }, { status: 400 }))
@@ -4244,7 +4244,7 @@ Evaluate the sales rep's performance and return JSON with:
         if (!authedUser) return handleCORS(NextResponse.json({ error: 'Unauthorized' }, { status: 401 }))
         if (authedUser.role !== 'manager') return handleCORS(NextResponse.json({ error: 'Forbidden' }, { status: 403 }))
         if (authedUser.isPersonalWorkspace) {
-          return handleCORS(NextResponse.json({ error: 'Retention enforcement requires a company organization.' }, { status: 400 }))
+          return handleCORS(NextResponse.json({ error: 'Organization admin controls require a company organization.' }, { status: 400 }))
         }
         const orgId = authedUser.orgId
         if (!orgId) return handleCORS(NextResponse.json({ error: 'Unable to determine organization' }, { status: 400 }))
