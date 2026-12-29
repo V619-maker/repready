@@ -105,13 +105,24 @@ export default function CoachDashboard() {
   const latestAgent = typeof window !== 'undefined' ? localStorage.getItem('repready_latest_agent') : null;
   if (isBoardroom && debrief && debrief.dimensions && latestAgent && transcript && !transcript.startsWith('No words were spoken')) {
     const scored = (debrief.criteria || [])
-      .map(c => ({ name: c.name, score: Number(debrief.dimensions[c.key]) }))
+      .map(c => ({ name: c.name, key: c.key, score: Number(debrief.dimensions[c.key]) }))
       .filter(c => Number.isFinite(c.score));
     if (scored.length > 0) {
       const weakest = scored.reduce((lo, c) => (c.score < lo.score ? c : lo));
+      // Generate a drill-specific coaching tip based on the weakest dimension
+      const drillTips = {
+        discoveryQuality: 'Open with 3 questions before any pitch. Ask about their current process, biggest pain, and what success looks like.',
+        objectionHandling: 'When you hear pushback, pause. Acknowledge it ("I hear you"), then ask a follow-up question before responding.',
+        priceDefense: 'Anchor on value before price. If they push on cost, trade concessions — never discount without getting something back.',
+        smeKnowledge: 'Reference a specific customer win or data point for every claim. Generic pitches lose credibility fast.',
+        communication: 'Keep answers under 30 seconds. Pause after each point and ask "Does that make sense?" to check understanding.',
+        emotionalResilience: 'When pressure rises, slow your pace. Take a breath before responding to aggressive questions.'
+      };
+      const drillTip = drillTips[weakest.key] || `Focus on improving your ${weakest.name} — isolate this one skill and practice it deliberately.`;
       practiceNext = {
         ...weakest,
-        href: `/deck?agent=${encodeURIComponent(latestAgent)}&focus=${encodeURIComponent(weakest.name)}`
+        drillTip,
+        href: `/deck?agent=${encodeURIComponent(latestAgent)}&focus=${encodeURIComponent(weakest.name)}&drill=true`
       };
     }
   }
@@ -252,20 +263,31 @@ export default function CoachDashboard() {
                   )}
                 </div>
 
-                {/* Practice this next: aims the next call at the weakest scored skill */}
+                {/* Quick Drill: targets the weakest scored skill with a focused practice session */}
                 {isBoardroom && practiceNext && (
-                  <div className="border border-amber-400/30 bg-amber-400/5 p-6 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
-                    <div>
-                      <h3 className="text-amber-400 text-[10px] font-bold uppercase tracking-[0.2em] mb-2">Practice this next</h3>
-                      <p className="text-sm text-zinc-300 leading-relaxed">
-                        Your lowest skill this call was <span className="text-white font-bold">{practiceNext.name}</span> ({practiceNext.score}/100). Run another call and work on just that.
-                      </p>
+                  <div className="border border-amber-400/30 bg-gradient-to-r from-amber-400/5 to-amber-400/10 p-6">
+                    <div className="flex items-center gap-2 mb-3">
+                      <div className="w-2 h-2 rounded-full bg-amber-400 animate-pulse" />
+                      <h3 className="text-amber-400 text-[10px] font-bold uppercase tracking-[0.2em]">Quick Drill</h3>
+                      <span className="text-zinc-600 text-[9px] uppercase tracking-widest">· 60-sec focused practice</span>
                     </div>
-                    <Link href={practiceNext.href}>
-                      <button className="px-6 py-3 bg-amber-400 text-black text-[10px] font-bold uppercase tracking-[0.2em] hover:bg-white transition-all whitespace-nowrap">
-                        START NEXT CALL
-                      </button>
-                    </Link>
+                    <div className="flex flex-col md:flex-row md:items-start md:justify-between gap-4">
+                      <div className="flex-1 space-y-3">
+                        <p className="text-sm text-zinc-300 leading-relaxed">
+                          Your weakest skill: <span className="text-white font-bold">{practiceNext.name}</span>
+                          <span className="text-zinc-500 ml-2">({practiceNext.score}/100)</span>
+                        </p>
+                        <div className="bg-black/30 border border-amber-400/10 p-3 rounded">
+                          <p className="text-[10px] text-amber-400/70 uppercase tracking-widest mb-1">Drill focus</p>
+                          <p className="text-xs text-zinc-400 leading-relaxed">{practiceNext.drillTip}</p>
+                        </div>
+                      </div>
+                      <Link href={practiceNext.href} className="shrink-0">
+                        <button className="px-8 py-4 bg-amber-400 text-black text-[10px] font-bold uppercase tracking-[0.2em] hover:bg-white transition-all whitespace-nowrap">
+                          DRILL NOW →
+                        </button>
+                      </Link>
+                    </div>
                   </div>
                 )}
 
