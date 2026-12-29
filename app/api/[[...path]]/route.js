@@ -1853,6 +1853,105 @@ Evaluate the sales rep's performance and return JSON with:
       }
     }
 
+    // Auto-assignment: recommend next persona based on weakest skill - GET /api/recommendation
+    // For any authenticated user. Computes per-dimension averages from the user's
+    // recent sessions, identifies the weakest dimension, and maps it to the persona
+    // whose scenario most intensely tests that skill.
+    if (route === '/recommendation' && method === 'GET') {
+      try {
+        const authedEmail = await getAuthedEmail()
+        if (!authedEmail) {
+          return handleCORS(NextResponse.json({ error: "Unauthorized" }, { status: 401 }))
+        }
+        const orgId = deriveLegacyOrgId(authedEmail)
+        const criteria = await getCriteriaForOrg(orgId)
+        const DIMENSION_KEYS = criteria.map(c => c.key)
+
+        // Fetch the user's most recent sessions (last 20 is enough for skill averaging)
+        const sessions = await db.collection('sessions')
+          .find({ userEmail: authedEmail })
+          .sort({ createdAt: -1 })
+          .limit(20)
+          .maxTimeMS(DEFAULT_QUERY_TIMEOUT_MS).toArray()
+
+        if (sessions.length === 0) {
+          return handleCORS(NextResponse.json({ recommendation: null, reason: 'no_sessions' }))
+        }
+
+        // Compute per-dimension averages
+        const dimSums = {}
+        const dimCounts = {}
+        for (const key of DIMENSION_KEYS) { dimSums[key] = 0; dimCounts[key] = 0 }
+        for (const s of sessions) {
+          if (s.dimensions && typeof s.dimensions === 'object') {
+            for (const key of DIMENSION_KEYS) {
+              if (typeof s.dimensions[key] === 'number') {
+                dimSums[key] += s.dimensions[key]
+                dimCounts[key]++
+              }
+            }
+          }
+        }
+
+        const dimAverages = {}
+        for (const key of DIMENSION_KEYS) {
+          dimAverages[key] = dimCounts[key] > 0 ? Math.round(dimSums[key] / dimCounts[key]) : null
+        }
+
+        // Find weakest dimension
+        let weakestKey = null
+        let weakestScore = Infinity
+        for (const key of DIMENSION_KEYS) {
+          if (dimAverages[key] != null && dimAverages[key] < weakestScore) {
+            weakestScore = dimAverages[key]
+            weakestKey = key
+          }
+        }
+
+        if (!weakestKey) {
+          return handleCORS(NextResponse.json({ recommendation: null, reason: 'no_scored_dimensions' }))
+        }
+
+        // Map weakest dimension → best persona to practice it.
+        // Each persona's scenario is designed to pressure different skills:
+        //   richard  → price defense, emotional resilience (CFO-mandated cost cuts, threats)
+        //   sandra   → objection handling, SME knowledge (technical blockers, compliance)
+        //   priya    → discovery quality, price defense (relationship-first, then grinds price)
+        //   rakesh   → communication, discovery quality (no authority, defers decisions)
+        const DIMENSION_TO_PERSONA = {
+          priceDefense:        'richard',
+          emotionalResilience: 'richard',
+          objectionHandling:   'sandra',
+          smeKnowledge:        'sandra',
+          discoveryQuality:    'priya',
+          communication:       'rakesh',
+        }
+        const recommendedPersona = DIMENSION_TO_PERSONA[weakestKey] || 'richard'
+
+        // Find the criterion's display name
+        const weakestCriterion = criteria.find(c => c.key === weakestKey)
+        const weakestName = weakestCriterion ? weakestCriterion.name : weakestKey
+
+        // Count how many times this user has practiced with the recommended persona
+        const personaSessions = sessions.filter(s => s.persona === recommendedPersona).length
+
+        return handleCORS(NextResponse.json({
+          recommendation: {
+            persona: recommendedPersona,
+            reason: `weakest_skill`,
+            weakestDimension: weakestKey,
+            weakestDimensionName: weakestName,
+            weakestScore,
+            dimensionAverages: dimAverages,
+            personaSessions,
+          }
+        }))
+      } catch (error) {
+        console.error('Recommendation error:', error)
+        return handleCORS(NextResponse.json({ error: "Failed to compute recommendation." }, { status: 500 }))
+      }
+    }
+
     // Read-only scoring criteria for the caller's own org - GET /api/criteria
     // Any authenticated user (rep or manager), not manager-only: this just
     // supplies the dimension labels my-stats/coach/dashboard need to render

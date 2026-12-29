@@ -285,6 +285,16 @@ function RepReadyDashboard() {
   }, [isLoaded, user]);
   const agentForPersona = (persona) => Object.keys(PERSONA_MAP).find(id => PERSONA_MAP[id] === persona);
 
+  // Auto-assignment: AI-recommended next persona based on weakest skill (Sprint 125)
+  const [recommendation, setRecommendation] = useState(null);
+  useEffect(() => {
+    if (!isLoaded || !user) return;
+    fetch('/api/recommendation')
+      .then(r => (r.ok ? r.json() : null))
+      .then(j => { if (j?.recommendation) setRecommendation(j.recommendation); })
+      .catch(() => {});
+  }, [isLoaded, user]);
+
   useEffect(() => {
     if (autoSelectDoneRef.current || !isLoaded || typeof window === 'undefined') return;
     const params = new URLSearchParams(window.location.search);
@@ -747,6 +757,33 @@ let boardroomScoreResultId = null;
                   </button>
                 </div>
               ))}
+            </div>
+          </div>
+        )}
+
+        {/* Auto-assignment: Recommended Next banner (Sprint 125) */}
+        {recommendation && !activeAgent && (
+          <div className="border border-[#22D3EE]/40 bg-[#22D3EE]/5 p-6 mb-8">
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <div>
+                <p className="text-[#22D3EE] text-[10px] uppercase tracking-[0.3em] mb-2">Recommended next</p>
+                <p className="text-white text-lg font-bold uppercase tracking-tight">
+                  {recommendation.persona === 'richard' && 'Richard Vance'}
+                  {recommendation.persona === 'sandra' && 'Sandra Chen'}
+                  {recommendation.persona === 'priya' && 'Priya Malhotra'}
+                  {recommendation.persona === 'rakesh' && 'Rakesh Narayan'}
+                </p>
+                <p className="text-zinc-400 text-xs mt-1">
+                  Your <span className="text-[#22D3EE]">{recommendation.weakestDimension.replace(/([A-Z])/g, ' $1').trim()}</span> is
+                  weakest at <span className="text-white font-bold">{Math.round(recommendation.weakestScore)}/100</span> — practice here to improve it.
+                </p>
+              </div>
+              <button
+                onClick={() => handleSelectPersona(agentForPersona(recommendation.persona))}
+                className="px-6 py-3 bg-[#22D3EE] text-black text-[10px] font-bold uppercase tracking-[0.3em] hover:bg-[#22D3EE]/80 transition-all"
+              >
+                Start →
+              </button>
             </div>
           </div>
         )}
