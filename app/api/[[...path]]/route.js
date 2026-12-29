@@ -526,7 +526,10 @@ function groupRepsFromSessions(sessions) {
         bestScore: 0,
         bestHostility: null,
         bestQualificationStatus: null,
-        lastSession: null
+        lastSession: null,
+        firstSession: null,
+        firstQualifiedAt: null,
+        rampDays: null
       }
     }
     const rep = repMap[s.userEmail]
@@ -539,9 +542,27 @@ function groupRepsFromSessions(sessions) {
       const stageIndex = QUALIFICATION_STAGES.indexOf(s.qualificationStatus)
       const bestIndex = rep.bestQualificationStatus ? QUALIFICATION_STAGES.indexOf(rep.bestQualificationStatus) : -1
       if (stageIndex > bestIndex) rep.bestQualificationStatus = s.qualificationStatus
+      // Track earliest date they reached Qualified or Elite
+      if (stageIndex >= QUALIFICATION_STAGES.indexOf('Qualified') && s.createdAt) {
+        const sessionDate = new Date(s.createdAt)
+        if (rep.firstQualifiedAt == null || sessionDate < new Date(rep.firstQualifiedAt)) {
+          rep.firstQualifiedAt = s.createdAt
+        }
+      }
     }
     if (s.createdAt && (rep.lastSession == null || new Date(s.createdAt) > new Date(rep.lastSession))) {
       rep.lastSession = s.createdAt
+    }
+    // Track earliest session date
+    if (s.createdAt && (rep.firstSession == null || new Date(s.createdAt) < new Date(rep.firstSession))) {
+      rep.firstSession = s.createdAt
+    }
+  }
+  // Compute ramp days for reps who reached Qualified
+  for (const rep of Object.values(repMap)) {
+    if (rep.firstSession && rep.firstQualifiedAt) {
+      const ms = new Date(rep.firstQualifiedAt).getTime() - new Date(rep.firstSession).getTime()
+      rep.rampDays = Math.max(0, Math.ceil(ms / 86400000))
     }
   }
   return Object.values(repMap).sort((a, b) => b.bestScore - a.bestScore)
@@ -1632,6 +1653,16 @@ Evaluate the sales rep's performance and return JSON with:
           }
         }
 
+        // Ramp time stats — how many days from first session to Qualified
+        const rampedReps = reps.filter(r => r.rampDays != null)
+        const avgRampDays = rampedReps.length > 0
+          ? Math.round(rampedReps.reduce((sum, r) => sum + r.rampDays, 0) / rampedReps.length)
+          : null
+        const fastestRamp = rampedReps.length > 0
+          ? Math.min(...rampedReps.map(r => r.rampDays))
+          : null
+        const rampingReps = reps.filter(r => r.rampDays == null).length
+
         return handleCORS(NextResponse.json({
           orgId,
           totalSessions,
@@ -1642,6 +1673,12 @@ Evaluate the sales rep's performance and return JSON with:
           dimensionAverages,
           weakestDimension,
           criteria,
+          rampStats: {
+            avgRampDays,
+            fastestRamp,
+            rampedCount: rampedReps.length,
+            rampingCount: rampingReps
+          },
           reps,
           recentSessions: sessions.slice(0, 10).map(s => ({
             userEmail: s.userEmail,
