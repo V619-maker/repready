@@ -232,11 +232,13 @@ function RepReadyDashboard() {
     }
   }, [activeAgent]);
 
-  // "Practice this next" (from /coach): /deck?agent=<id>&focus=<skill name>
-  // opens that persona's call screen directly. It only pre-selects the
-  // persona and shows a reminder of the skill to work on; the rep still
+  // "Quick Drill" (from /coach): /deck?agent=<id>&focus=<skill name>&drill=true
+  // opens that persona's call screen directly in drill mode. The rep still
   // presses INITIATE LINK, so consent and credit checks are unchanged.
+  // drill=true tells ElevenLabs to push on the specific weakness, and tags
+  // the saved session so drills are distinguishable from full simulations.
   const [practiceFocus, setPracticeFocus] = useState(null);
+  const [isDrillMode, setIsDrillMode] = useState(false);
   const autoSelectDoneRef = useRef(false);
 
   // Real-deal rehearsal (HubSpot / Salesforce / Zoho). Only populated when a manager has connected
@@ -283,6 +285,16 @@ function RepReadyDashboard() {
   }, [isLoaded, user]);
   const agentForPersona = (persona) => Object.keys(PERSONA_MAP).find(id => PERSONA_MAP[id] === persona);
 
+  // Auto-assignment: AI-recommended next persona based on weakest skill (Sprint 125)
+  const [recommendation, setRecommendation] = useState(null);
+  useEffect(() => {
+    if (!isLoaded || !user) return;
+    fetch('/api/recommendation')
+      .then(r => (r.ok ? r.json() : null))
+      .then(j => { if (j?.recommendation) setRecommendation(j.recommendation); })
+      .catch(() => {});
+  }, [isLoaded, user]);
+
   useEffect(() => {
     if (autoSelectDoneRef.current || !isLoaded || typeof window === 'undefined') return;
     const params = new URLSearchParams(window.location.search);
@@ -292,6 +304,7 @@ function RepReadyDashboard() {
     if (!PERSONA_MAP[agentParam]) return;
     const focusParam = (params.get('focus') || '').slice(0, 60);
     if (focusParam) setPracticeFocus(focusParam);
+    if (params.get('drill') === 'true' && focusParam) setIsDrillMode(true);
     handleSelectPersona(agentParam);
     window.history.replaceState(null, '', '/deck');
   }, [isLoaded]);
@@ -416,6 +429,15 @@ function RepReadyDashboard() {
         } finally {
           clearTimeout(dealTimeout);
         }
+      }
+
+      // Quick Drill focus (from /coach → weakest skill). Always passed so a
+      // prompt mentioning {{drill_focus}} never sees an unset variable.
+      // When a drill is active the buyer agent should push harder on this
+      // specific dimension so the rep gets targeted practice.
+      dynamicVariables.drill_focus = 'No drill focus — standard simulation.';
+      if (isDrillMode && practiceFocus) {
+        dynamicVariables.drill_focus = `DRILL MODE: The rep's weakest skill is "${practiceFocus}". Push hard on this specific area — create situations that test their ${practiceFocus} ability. Be direct and challenging on this dimension.`;
       }
 
       // Meeting context from calendar prep link (Sprint 94).
@@ -607,7 +629,8 @@ let boardroomScoreResultId = null;
             dimensions: boardroomDimensions,
             ...(boardroomScoreResultId ? { scoreResultId: boardroomScoreResultId } : {}),
             consentGiven,
-            consentTimestamp
+            consentTimestamp,
+            ...(isDrillMode && practiceFocus ? { drillFocus: practiceFocus } : {})
           };
           pendingSessionSaveRef.current = sessionPayload;
           try {
@@ -734,6 +757,33 @@ let boardroomScoreResultId = null;
                   </button>
                 </div>
               ))}
+            </div>
+          </div>
+        )}
+
+        {/* Auto-assignment: Recommended Next banner (Sprint 125) */}
+        {recommendation && !activeAgent && (
+          <div className="border border-[#22D3EE]/40 bg-[#22D3EE]/5 p-6 mb-8">
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <div>
+                <p className="text-[#22D3EE] text-[10px] uppercase tracking-[0.3em] mb-2">Recommended next</p>
+                <p className="text-white text-lg font-bold uppercase tracking-tight">
+                  {recommendation.persona === 'richard' && 'Richard Vance'}
+                  {recommendation.persona === 'sandra' && 'Sandra Chen'}
+                  {recommendation.persona === 'priya' && 'Priya Malhotra'}
+                  {recommendation.persona === 'rakesh' && 'Rakesh Narayan'}
+                </p>
+                <p className="text-zinc-400 text-xs mt-1">
+                  Your <span className="text-[#22D3EE]">{recommendation.weakestDimension.replace(/([A-Z])/g, ' $1').trim()}</span> is
+                  weakest at <span className="text-white font-bold">{Math.round(recommendation.weakestScore)}/100</span> — practice here to improve it.
+                </p>
+              </div>
+              <button
+                onClick={() => handleSelectPersona(agentForPersona(recommendation.persona))}
+                className="px-6 py-3 bg-[#22D3EE] text-black text-[10px] font-bold uppercase tracking-[0.3em] hover:bg-[#22D3EE]/80 transition-all"
+              >
+                Start →
+              </button>
             </div>
           </div>
         )}
@@ -1010,8 +1060,17 @@ let boardroomScoreResultId = null;
             )}
 
             {practiceFocus && conversation.status !== 'connected' && (
-              <div className="px-6 py-3 border-t border-amber-400/30 bg-amber-400/5 text-amber-400 text-[10px] uppercase tracking-[0.2em]">
-                Focus this call: {practiceFocus}
+              <div className={`px-6 py-4 border-t ${isDrillMode ? 'border-amber-400/40 bg-gradient-to-r from-amber-400/10 to-amber-400/5' : 'border-amber-400/30 bg-amber-400/5'}`}>
+                <div className="flex items-center gap-2 mb-1">
+                  {isDrillMode && <div className="w-2 h-2 rounded-full bg-amber-400 animate-pulse" />}
+                  <span className="text-amber-400 text-[10px] font-bold uppercase tracking-[0.2em]">
+                    {isDrillMode ? 'Quick Drill Mode' : 'Focus this call'}
+                  </span>
+                </div>
+                <p className="text-amber-400/80 text-[10px] uppercase tracking-[0.15em]">
+                  Target skill: {practiceFocus}
+                  {isDrillMode && <span className="text-zinc-600 ml-2">· The buyer will push hard on this area</span>}
+                </p>
               </div>
             )}
 

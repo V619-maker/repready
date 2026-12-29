@@ -705,6 +705,107 @@ export default function DashboardPage() {
           </div>
         </div>
 
+        {/* SECTION 4b — Ramp Time Tracker */}
+        {isManager && data?.rampStats && (
+          <div style={{ background: '#0d1117', border: '1px solid rgba(0,200,224,0.15)', padding: 24, marginBottom: 16 }}>
+            <div style={{ fontSize: 10, letterSpacing: '0.15em', color: 'rgba(255,255,255,0.4)', marginBottom: 20 }}>RAMP TIME TRACKER</div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 16, marginBottom: 20 }}>
+              <div style={{ background: 'rgba(0,200,224,0.05)', border: '1px solid rgba(0,200,224,0.1)', padding: 16 }}>
+                <div style={{ fontSize: 10, color: 'rgba(255,255,255,0.4)', letterSpacing: '0.1em', marginBottom: 8 }}>TEAM AVG RAMP</div>
+                <div style={{ fontSize: 28, fontWeight: 900, color: '#00c8e0' }}>
+                  {data.rampStats.avgRampDays != null ? `${data.rampStats.avgRampDays}d` : '—'}
+                </div>
+                <div style={{ fontSize: 10, color: 'rgba(255,255,255,0.3)', marginTop: 4 }}>days to Qualified</div>
+              </div>
+              <div style={{ background: 'rgba(0,200,224,0.05)', border: '1px solid rgba(0,200,224,0.1)', padding: 16 }}>
+                <div style={{ fontSize: 10, color: 'rgba(255,255,255,0.4)', letterSpacing: '0.1em', marginBottom: 8 }}>FASTEST RAMP</div>
+                <div style={{ fontSize: 28, fontWeight: 900, color: '#22c55e' }}>
+                  {data.rampStats.fastestRamp != null ? `${data.rampStats.fastestRamp}d` : '—'}
+                </div>
+                <div style={{ fontSize: 10, color: 'rgba(255,255,255,0.3)', marginTop: 4 }}>best rep time</div>
+              </div>
+              <div style={{ background: 'rgba(0,200,224,0.05)', border: '1px solid rgba(0,200,224,0.1)', padding: 16 }}>
+                <div style={{ fontSize: 10, color: 'rgba(255,255,255,0.4)', letterSpacing: '0.1em', marginBottom: 8 }}>STILL RAMPING</div>
+                <div style={{ fontSize: 28, fontWeight: 900, color: data.rampStats.rampingCount > 0 ? '#f5a623' : 'rgba(255,255,255,0.3)' }}>
+                  {data.rampStats.rampingCount}
+                </div>
+                <div style={{ fontSize: 10, color: 'rgba(255,255,255,0.3)', marginTop: 4 }}>reps not yet Qualified</div>
+              </div>
+            </div>
+            {/* Industry benchmark bar */}
+            <div style={{ marginBottom: 16 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 6 }}>
+                <span style={{ fontSize: 10, color: 'rgba(255,255,255,0.4)', letterSpacing: '0.1em' }}>VS INDUSTRY BENCHMARK (90 DAYS)</span>
+                <span style={{ fontSize: 10, fontWeight: 700, color: data.rampStats.avgRampDays != null && data.rampStats.avgRampDays <= 90 ? '#22c55e' : data.rampStats.avgRampDays != null ? '#e84545' : 'rgba(255,255,255,0.3)' }}>
+                  {data.rampStats.avgRampDays != null
+                    ? data.rampStats.avgRampDays <= 90
+                      ? `${90 - data.rampStats.avgRampDays}d faster`
+                      : `${data.rampStats.avgRampDays - 90}d slower`
+                    : 'No data yet'}
+                </span>
+              </div>
+              <div style={{ position: 'relative', width: '100%', height: 8, background: 'rgba(255,255,255,0.08)', borderRadius: 4, overflow: 'hidden' }}>
+                {data.rampStats.avgRampDays != null && (
+                  <div style={{
+                    width: `${Math.min(100, (data.rampStats.avgRampDays / 120) * 100)}%`,
+                    height: '100%',
+                    background: data.rampStats.avgRampDays <= 90 ? '#22c55e' : '#e84545',
+                    borderRadius: 4,
+                    transition: 'width 0.5s ease'
+                  }} />
+                )}
+                {/* 90-day benchmark marker */}
+                <div style={{
+                  position: 'absolute',
+                  left: `${(90 / 120) * 100}%`,
+                  top: -2,
+                  width: 2,
+                  height: 12,
+                  background: 'rgba(255,255,255,0.4)'
+                }} />
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 4 }}>
+                <span style={{ fontSize: 9, color: 'rgba(255,255,255,0.2)' }}>0 days</span>
+                <span style={{ fontSize: 9, color: 'rgba(255,255,255,0.3)' }}>90d benchmark</span>
+                <span style={{ fontSize: 9, color: 'rgba(255,255,255,0.2)' }}>120 days</span>
+              </div>
+            </div>
+            {/* Per-rep ramp breakdown */}
+            {data.reps && data.reps.length > 0 && (
+              <div>
+                <div style={{ fontSize: 10, color: 'rgba(255,255,255,0.4)', letterSpacing: '0.1em', marginBottom: 12 }}>PER-REP RAMP</div>
+                {data.reps.map((rep) => (
+                  <div key={rep.userEmail} style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10 }}>
+                    <span style={{ fontSize: 11, color: 'rgba(255,255,255,0.5)', width: 160, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      {rep.userEmail}
+                    </span>
+                    <div style={{ flex: 1, height: 6, background: 'rgba(255,255,255,0.06)', borderRadius: 3, overflow: 'hidden' }}>
+                      {rep.rampDays != null ? (
+                        <div style={{
+                          width: `${Math.min(100, (rep.rampDays / 120) * 100)}%`,
+                          height: '100%',
+                          background: rep.rampDays <= 90 ? '#22c55e' : '#e84545',
+                          borderRadius: 3
+                        }} />
+                      ) : (
+                        <div style={{
+                          width: '100%',
+                          height: '100%',
+                          background: 'repeating-linear-gradient(90deg, rgba(245,166,35,0.3) 0px, rgba(245,166,35,0.3) 4px, transparent 4px, transparent 8px)',
+                          borderRadius: 3
+                        }} />
+                      )}
+                    </div>
+                    <span style={{ fontSize: 11, fontWeight: 700, width: 60, textAlign: 'right', color: rep.rampDays != null ? (rep.rampDays <= 90 ? '#22c55e' : '#e84545') : '#f5a623' }}>
+                      {rep.rampDays != null ? `${rep.rampDays}d` : 'Ramping'}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
         {/* SECTION 5 — Team management (manager-only, self-serve promote/demote) */}
         {isManager && (
           <div style={{ background: '#0d1117', border: '1px solid rgba(0,200,224,0.15)', padding: 24, marginBottom: 16 }}>
