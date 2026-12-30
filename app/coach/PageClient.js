@@ -31,7 +31,7 @@ function CoachingField({ text, evidence, accentClass, betterLabel = 'Try instead
 }
 
 function DimensionBar({ label, score }) {
-  const color = score >= 70 ? '#22D3EE' : score >= 40 ? '#F5A623' : '#E63946'
+  const color = score >= 70 ? '#818cf8' : score >= 40 ? '#F5A623' : '#E63946'
   return (
     <div className="mb-3">
       <div className="flex justify-between items-center mb-1">
@@ -82,7 +82,7 @@ export default function CoachDashboard() {
   }, [typeof window !== 'undefined' ? window.location.href : '']);
 
   if (isLoading) {
-    return <div className="min-h-screen bg-[#050505] text-[#22D3EE] flex items-center justify-center font-mono text-sm tracking-widest animate-pulse uppercase">Retrieving Telemetry...</div>;
+    return <div className="min-h-screen bg-[#050505] text-[#818cf8] flex items-center justify-center font-mono text-sm tracking-widest animate-pulse uppercase">Retrieving Telemetry...</div>;
   }
 
   if (!debrief && !transcript) {
@@ -91,7 +91,7 @@ export default function CoachDashboard() {
         <h1 className="text-red-500 text-3xl font-bold uppercase italic tracking-tighter mb-4">NO TELEMETRY FOUND</h1>
         <p className="text-zinc-500 text-[10px] uppercase tracking-widest mb-8 max-w-md">The AI Coach requires raw data. Run a simulation in the Scenario Deck to generate a post-action report.</p>
         <Link href="/deck">
-          <button className="px-8 py-3 border border-[#22D3EE]/50 text-[#22D3EE] font-bold uppercase tracking-[0.2em] text-[10px] hover:bg-[#22D3EE]/10 transition-all">RETURN TO DECK</button>
+          <button className="px-8 py-3 border border-[#818cf8]/50 text-[#818cf8] font-bold uppercase tracking-[0.2em] text-[10px] hover:bg-[#818cf8]/10 transition-all">RETURN TO DECK</button>
         </Link>
       </div>
     );
@@ -129,19 +129,19 @@ export default function CoachDashboard() {
 
   return (
     <div className="w-full min-h-screen bg-[#050505] text-zinc-300 font-mono p-4 md:p-10 relative">
-      <div className="absolute inset-0 opacity-5 pointer-events-none" style={{ backgroundImage: 'linear-gradient(#22D3EE 1px, transparent 1px), linear-gradient(90deg, #22D3EE 1px, transparent 1px)', backgroundSize: '40px 40px' }}></div>
+      <div className="absolute inset-0 opacity-5 pointer-events-none" style={{ backgroundImage: 'linear-gradient(#818cf8 1px, transparent 1px), linear-gradient(90deg, #818cf8 1px, transparent 1px)', backgroundSize: '40px 40px' }}></div>
 
       <div className="max-w-5xl mx-auto relative z-10">
         <header className="mb-10 flex flex-col md:flex-row md:justify-between md:items-end gap-6 border-b border-white/5 pb-8">
           <div>
             <h1 className="text-4xl md:text-5xl font-bold text-white uppercase italic tracking-tighter">AI COACH</h1>
-            <p className="text-[#22D3EE] text-[10px] uppercase tracking-[0.4em] mt-2">Post-Action Report // Analysis Complete</p>
+            <p className="text-[#818cf8] text-[10px] uppercase tracking-[0.4em] mt-2">Post-Action Report // Analysis Complete</p>
           </div>
           <div className="flex items-center gap-6">
-            <Link href="/dashboard" className="text-[10px] text-zinc-500 hover:text-[#22D3EE] uppercase tracking-widest transition-colors mt-2">
+            <Link href="/dashboard" className="text-[10px] text-zinc-500 hover:text-[#818cf8] uppercase tracking-widest transition-colors mt-2">
               Dashboard →
             </Link>
-            <Link href="/my-stats" className="text-[10px] text-zinc-500 hover:text-[#22D3EE] uppercase tracking-widest transition-colors mt-2">
+            <Link href="/my-stats" className="text-[10px] text-zinc-500 hover:text-[#818cf8] uppercase tracking-widest transition-colors mt-2">
               My Stats →
             </Link>
             <Link href="/deck">
@@ -162,7 +162,7 @@ export default function CoachDashboard() {
                     <div className="flex items-center justify-between mb-6">
                       <div>
                         <p className="text-zinc-500 text-[10px] uppercase mb-1 tracking-widest">Final Score</p>
-                        <p className="text-6xl font-bold italic tracking-tighter text-[#22D3EE]">
+                        <p className="text-6xl font-bold italic tracking-tighter text-[#818cf8]">
                           {debrief.finalScore || "--"}
                         </p>
                       </div>
@@ -170,7 +170,7 @@ export default function CoachDashboard() {
                         <p className="text-zinc-500 text-[10px] uppercase mb-1 tracking-widest">Grade</p>
                         <p className={`text-6xl font-bold italic tracking-tighter ${
                           debrief.grade === 'A' ? 'text-green-400' :
-                          debrief.grade === 'B' ? 'text-[#22D3EE]' :
+                          debrief.grade === 'B' ? 'text-[#818cf8]' :
                           debrief.grade === 'C' ? 'text-[#F5A623]' :
                           'text-red-500'
                         }`}>{debrief.grade || "--"}</p>
@@ -193,7 +193,7 @@ export default function CoachDashboard() {
                   <div className="bg-[#0a0a0a] border border-white/5 p-8 flex items-center justify-between">
                     <div>
                       <p className="text-zinc-500 text-[10px] uppercase mb-1 tracking-widest">Aggregate Score</p>
-                      <p className="text-6xl font-bold italic tracking-tighter text-[#22D3EE]">
+                      <p className="text-6xl font-bold italic tracking-tighter text-[#818cf8]">
                         {debrief.aggregate_score || "--"}
                       </p>
                     </div>
@@ -250,12 +250,12 @@ export default function CoachDashboard() {
                 )}
 
                 {/* One thing to fix */}
-                <div className="border border-[#22D3EE]/20 bg-[#22D3EE]/5 p-6">
-                  <h3 className="text-[#22D3EE] text-[10px] font-bold uppercase tracking-[0.2em] mb-4">
+                <div className="border border-[#818cf8]/20 bg-[#818cf8]/5 p-6">
+                  <h3 className="text-[#818cf8] text-[10px] font-bold uppercase tracking-[0.2em] mb-4">
                     {isBoardroom ? 'One Thing To Fix Next' : 'Actionable Advice'}
                   </h3>
                   {isBoardroom ? (
-                    <CoachingField text={debrief.oneThingToFixNext} evidence={debrief.oneThingToFixNextEvidence} accentClass="border-[#22D3EE]/40" />
+                    <CoachingField text={debrief.oneThingToFixNext} evidence={debrief.oneThingToFixNextEvidence} accentClass="border-[#818cf8]/40" />
                   ) : (
                     <p className="text-sm text-zinc-300 leading-relaxed">
                       {debrief.actionable_advice || "Review the transcript to identify missed buying signals."}
@@ -296,7 +296,7 @@ export default function CoachDashboard() {
                   <div className="border border-white/5 bg-[#0a0a0a] p-6">
                     <h3 className="text-zinc-500 text-[10px] font-bold uppercase tracking-[0.2em] mb-2">Skill Matrix</h3>
                     {debrief.criteriaSource === 'custom' ? (
-                      <p className="text-[10px] text-[#22D3EE] mb-6">Scored on your team's custom criteria{debrief.orgIdReceived ? ` (@${debrief.orgIdReceived})` : ''}.</p>
+                      <p className="text-[10px] text-[#818cf8] mb-6">Scored on your team's custom criteria{debrief.orgIdReceived ? ` (@${debrief.orgIdReceived})` : ''}.</p>
                     ) : debrief.criteriaSource === 'default' ? (
                       <p className="text-[10px] text-amber-400 mb-6">Scored on the default criteria. Custom criteria apply only to people who sign in with the same email domain{debrief.orgIdReceived ? ` (you are @${debrief.orgIdReceived})` : ''} as the manager who saved them.</p>
                     ) : (
@@ -337,7 +337,7 @@ export default function CoachDashboard() {
                 transcript.split('\n\n').map((block, i) => {
                   const isRep = block.startsWith('Rep:') || block.startsWith('YOU:');
                   return (
-                    <div key={i} className={`${isRep ? 'text-[#22D3EE]' : 'text-red-400'} opacity-80 leading-relaxed`}>
+                    <div key={i} className={`${isRep ? 'text-[#818cf8]' : 'text-red-400'} opacity-80 leading-relaxed`}>
                       {block}
                     </div>
                   );

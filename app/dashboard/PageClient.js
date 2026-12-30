@@ -6,7 +6,7 @@ import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 
 function getScoreColor(score) {
-  if (score >= 70) return '#00c8e0'
+  if (score >= 70) return '#5e6ad2'
   if (score >= 40) return '#f5a623'
   return '#e84545'
 }
@@ -31,7 +31,7 @@ const QUALIFICATION_COLORS = {
   'Not Qualified': 'rgba(255,255,255,0.3)',
   'Getting Started': '#f5a623',
   'Developing': '#f5a623',
-  'Qualified': '#00c8e0',
+  'Qualified': '#5e6ad2',
   'Elite': '#ffd700',
 }
 function getQualificationColor(status) {
@@ -561,23 +561,23 @@ export default function DashboardPage() {
   }
 
   if (!isLoaded || loading) return (
-    <div style={{ minHeight: '100vh', background: '#0a0d14', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-      <p style={{ color: '#00c8e0', fontFamily: 'monospace', letterSpacing: '0.1em' }}>LOADING TELEMETRY...</p>
+    <div style={{ minHeight: '100vh', background: '#0c0a09', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+      <p style={{ color: '#5e6ad2', fontFamily: 'monospace', letterSpacing: '0.1em' }}>LOADING TELEMETRY...</p>
     </div>
   )
 
   if (error) return (
-    <div style={{ minHeight: '100vh', background: '#0a0d14', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+    <div style={{ minHeight: '100vh', background: '#0c0a09', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
       <p style={{ color: '#e84545' }}>{error}</p>
     </div>
   )
 
   return (
-    <div style={{ minHeight: '100vh', background: '#0a0d14', color: '#fff', fontFamily: 'monospace' }}>
+    <div style={{ minHeight: '100vh', background: '#0c0a09', color: '#fff', fontFamily: 'monospace' }}>
 
-      <div style={{ borderBottom: '1px solid rgba(0,200,224,0.15)', padding: '16px 40px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: '#0d1117' }}>
+      <div style={{ borderBottom: '1px solid rgba(94,106,210,0.15)', padding: '16px 40px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: '#1c1917' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
-          <span style={{ color: '#00c8e0', fontWeight: 900, fontSize: 16, letterSpacing: '0.1em' }}>REPREADY</span>
+          <span style={{ color: '#5e6ad2', fontWeight: 900, fontSize: 16, letterSpacing: '0.1em' }}>REPREADY</span>
           <span style={{ color: 'rgba(255,255,255,0.2)' }}>//</span>
           <span style={{ color: 'rgba(255,255,255,0.5)', fontSize: 12, letterSpacing: '0.15em' }}>MANAGER DASHBOARD</span>
         </div>
@@ -593,7 +593,7 @@ export default function DashboardPage() {
           {isManager && <Link href="/dashboard/admin" style={{ fontSize: 11, color: '#e84545', textDecoration: 'none', letterSpacing: '0.1em', fontWeight: 700 }}>ADMIN →</Link>}
           <Link href="/my-stats" style={{ fontSize: 11, color: 'rgba(255,255,255,0.4)', textDecoration: 'none', letterSpacing: '0.1em' }}>MY STATS →</Link>
           <Link href="/real-calls" style={{ fontSize: 11, color: 'rgba(255,255,255,0.4)', textDecoration: 'none', letterSpacing: '0.1em' }}>REAL CALLS →</Link>
-          <Link href="/deck" style={{ fontSize: 11, color: '#00c8e0', textDecoration: 'none', letterSpacing: '0.1em' }}>← BACK TO APP</Link>
+          <Link href="/deck" style={{ fontSize: 11, color: '#5e6ad2', textDecoration: 'none', letterSpacing: '0.1em' }}>← BACK TO APP</Link>
         </div>
       </div>
 
@@ -607,15 +607,15 @@ export default function DashboardPage() {
             { label: 'TOTAL SESSIONS', value: data?.totalSessions ?? 0 },
             { label: 'ELITE REPS', value: data?.eliteReps ?? 0 },
           ].map((m) => (
-            <div key={m.label} style={{ background: '#0d1117', border: '1px solid rgba(0,200,224,0.15)', padding: '20px 24px' }}>
+            <div key={m.label} style={{ background: '#1c1917', border: '1px solid rgba(94,106,210,0.15)', padding: '20px 24px' }}>
               <div style={{ fontSize: 10, color: 'rgba(255,255,255,0.4)', letterSpacing: '0.15em', marginBottom: 10 }}>{m.label}</div>
-              <div style={{ fontSize: 32, fontWeight: 900, color: '#00c8e0' }}>{m.value}</div>
+              <div style={{ fontSize: 32, fontWeight: 900, color: '#5e6ad2' }}>{m.value}</div>
             </div>
           ))}
         </div>
 
         {/* SECTION 2 — Team skill matrix */}
-        <div style={{ background: '#0d1117', border: '1px solid rgba(0,200,224,0.15)', padding: 24, marginBottom: 16 }}>
+        <div style={{ background: '#1c1917', border: '1px solid rgba(94,106,210,0.15)', padding: 24, marginBottom: 16 }}>
           <div style={{ fontSize: 10, letterSpacing: '0.15em', color: 'rgba(255,255,255,0.4)', marginBottom: 20 }}>TEAM SKILL MATRIX</div>
           {!data?.dimensionAverages ? (
             <p style={{ color: 'rgba(255,255,255,0.3)', fontSize: 13 }}>No dimension data yet — this is tracked on sessions run since dimensions scoring was added.</p>
@@ -631,7 +631,7 @@ export default function DashboardPage() {
                       <span style={{ fontSize: 11, fontWeight: 900, color: isWeakest ? '#e84545' : '#fff' }}>{value ?? '—'}</span>
                     </div>
                     <div style={{ width: '100%', height: 4, background: 'rgba(255,255,255,0.08)', borderRadius: 2, overflow: 'hidden' }}>
-                      <div style={{ width: `${value ?? 0}%`, height: '100%', background: isWeakest ? '#e84545' : '#00c8e0' }} />
+                      <div style={{ width: `${value ?? 0}%`, height: '100%', background: isWeakest ? '#e84545' : '#5e6ad2' }} />
                     </div>
                   </div>
                 )
@@ -648,7 +648,7 @@ export default function DashboardPage() {
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16, marginBottom: 16 }}>
 
           {/* SECTION 3 — Rep leaderboard */}
-          <div style={{ background: '#0d1117', border: '1px solid rgba(0,200,224,0.15)', padding: 24 }}>
+          <div style={{ background: '#1c1917', border: '1px solid rgba(94,106,210,0.15)', padding: 24 }}>
             <div style={{ fontSize: 10, letterSpacing: '0.15em', color: 'rgba(255,255,255,0.4)', marginBottom: 20 }}>REP LEADERBOARD</div>
             {!data?.reps?.length ? (
               <p style={{ color: 'rgba(255,255,255,0.3)', fontSize: 13 }}>No sessions yet. Reps appear here after completing a simulation.</p>
@@ -659,7 +659,7 @@ export default function DashboardPage() {
               return (
               <div key={rep.userEmail} style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 16 }}>
                 <span style={{ fontSize: 11, color: 'rgba(255,255,255,0.3)', width: 16 }}>{i + 1}</span>
-                <div style={{ width: 30, height: 30, borderRadius: '50%', background: 'rgba(0,200,224,0.1)', border: '1px solid rgba(0,200,224,0.3)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 12, color: '#00c8e0', flexShrink: 0 }}>
+                <div style={{ width: 30, height: 30, borderRadius: '50%', background: 'rgba(94,106,210,0.1)', border: '1px solid rgba(94,106,210,0.3)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 12, color: '#5e6ad2', flexShrink: 0 }}>
                   {rep.userEmail[0].toUpperCase()}
                 </div>
                 <div style={{ flex: 1, minWidth: 0 }}>
@@ -688,7 +688,7 @@ export default function DashboardPage() {
           </div>
 
           {/* SECTION 4 — Recent sessions (unchanged) */}
-          <div style={{ background: '#0d1117', border: '1px solid rgba(0,200,224,0.15)', padding: 24 }}>
+          <div style={{ background: '#1c1917', border: '1px solid rgba(94,106,210,0.15)', padding: 24 }}>
             <div style={{ fontSize: 10, letterSpacing: '0.15em', color: 'rgba(255,255,255,0.4)', marginBottom: 20 }}>RECENT SESSIONS</div>
             {!data?.recentSessions?.length ? (
               <p style={{ color: 'rgba(255,255,255,0.3)', fontSize: 13 }}>No sessions recorded yet.</p>
@@ -707,24 +707,24 @@ export default function DashboardPage() {
 
         {/* SECTION 4b — Ramp Time Tracker */}
         {isManager && data?.rampStats && (
-          <div style={{ background: '#0d1117', border: '1px solid rgba(0,200,224,0.15)', padding: 24, marginBottom: 16 }}>
+          <div style={{ background: '#1c1917', border: '1px solid rgba(94,106,210,0.15)', padding: 24, marginBottom: 16 }}>
             <div style={{ fontSize: 10, letterSpacing: '0.15em', color: 'rgba(255,255,255,0.4)', marginBottom: 20 }}>RAMP TIME TRACKER</div>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 16, marginBottom: 20 }}>
-              <div style={{ background: 'rgba(0,200,224,0.05)', border: '1px solid rgba(0,200,224,0.1)', padding: 16 }}>
+              <div style={{ background: 'rgba(94,106,210,0.05)', border: '1px solid rgba(94,106,210,0.1)', padding: 16 }}>
                 <div style={{ fontSize: 10, color: 'rgba(255,255,255,0.4)', letterSpacing: '0.1em', marginBottom: 8 }}>TEAM AVG RAMP</div>
-                <div style={{ fontSize: 28, fontWeight: 900, color: '#00c8e0' }}>
+                <div style={{ fontSize: 28, fontWeight: 900, color: '#5e6ad2' }}>
                   {data.rampStats.avgRampDays != null ? `${data.rampStats.avgRampDays}d` : '—'}
                 </div>
                 <div style={{ fontSize: 10, color: 'rgba(255,255,255,0.3)', marginTop: 4 }}>days to Qualified</div>
               </div>
-              <div style={{ background: 'rgba(0,200,224,0.05)', border: '1px solid rgba(0,200,224,0.1)', padding: 16 }}>
+              <div style={{ background: 'rgba(94,106,210,0.05)', border: '1px solid rgba(94,106,210,0.1)', padding: 16 }}>
                 <div style={{ fontSize: 10, color: 'rgba(255,255,255,0.4)', letterSpacing: '0.1em', marginBottom: 8 }}>FASTEST RAMP</div>
                 <div style={{ fontSize: 28, fontWeight: 900, color: '#22c55e' }}>
                   {data.rampStats.fastestRamp != null ? `${data.rampStats.fastestRamp}d` : '—'}
                 </div>
                 <div style={{ fontSize: 10, color: 'rgba(255,255,255,0.3)', marginTop: 4 }}>best rep time</div>
               </div>
-              <div style={{ background: 'rgba(0,200,224,0.05)', border: '1px solid rgba(0,200,224,0.1)', padding: 16 }}>
+              <div style={{ background: 'rgba(94,106,210,0.05)', border: '1px solid rgba(94,106,210,0.1)', padding: 16 }}>
                 <div style={{ fontSize: 10, color: 'rgba(255,255,255,0.4)', letterSpacing: '0.1em', marginBottom: 8 }}>STILL RAMPING</div>
                 <div style={{ fontSize: 28, fontWeight: 900, color: data.rampStats.rampingCount > 0 ? '#f5a623' : 'rgba(255,255,255,0.3)' }}>
                   {data.rampStats.rampingCount}
@@ -808,7 +808,7 @@ export default function DashboardPage() {
 
         {/* SECTION 5 — Team management (manager-only, self-serve promote/demote) */}
         {isManager && (
-          <div style={{ background: '#0d1117', border: '1px solid rgba(0,200,224,0.15)', padding: 24, marginBottom: 16 }}>
+          <div style={{ background: '#1c1917', border: '1px solid rgba(94,106,210,0.15)', padding: 24, marginBottom: 16 }}>
             <div style={{ fontSize: 10, letterSpacing: '0.15em', color: 'rgba(255,255,255,0.4)', marginBottom: 8 }}>TEAM MANAGEMENT</div>
             <p style={{ fontSize: 11, color: 'rgba(255,255,255,0.3)', marginBottom: 20 }}>
               Only reps with at least one completed session appear here.
@@ -829,10 +829,10 @@ export default function DashboardPage() {
               const isUnresolved = rep.role == null
               const isPending = pendingEmail === rep.userEmail
               const roleLabel = isUnresolved ? 'UNRESOLVED' : rep.role.toUpperCase()
-              const roleColor = isUnresolved ? '#f5a623' : rep.role === 'manager' ? '#00c8e0' : 'rgba(255,255,255,0.4)'
+              const roleColor = isUnresolved ? '#f5a623' : rep.role === 'manager' ? '#5e6ad2' : 'rgba(255,255,255,0.4)'
               return (
                 <div key={rep.userEmail || `unknown-${i}`} style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 16 }}>
-                  <div style={{ width: 30, height: 30, borderRadius: '50%', background: 'rgba(0,200,224,0.1)', border: '1px solid rgba(0,200,224,0.3)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 12, color: '#00c8e0', flexShrink: 0 }}>
+                  <div style={{ width: 30, height: 30, borderRadius: '50%', background: 'rgba(94,106,210,0.1)', border: '1px solid rgba(94,106,210,0.3)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 12, color: '#5e6ad2', flexShrink: 0 }}>
                     {displayEmail[0].toUpperCase()}
                   </div>
                   <div style={{ flex: 1, minWidth: 0 }}>
@@ -860,8 +860,8 @@ export default function DashboardPage() {
                         letterSpacing: '0.05em',
                         fontFamily: 'monospace',
                         background: 'transparent',
-                        border: `1px solid ${rep.role === 'manager' ? 'rgba(245,166,35,0.4)' : 'rgba(0,200,224,0.4)'}`,
-                        color: isUnresolved || isPending ? 'rgba(255,255,255,0.2)' : rep.role === 'manager' ? '#f5a623' : '#00c8e0',
+                        border: `1px solid ${rep.role === 'manager' ? 'rgba(245,166,35,0.4)' : 'rgba(94,106,210,0.4)'}`,
+                        color: isUnresolved || isPending ? 'rgba(255,255,255,0.2)' : rep.role === 'manager' ? '#f5a623' : '#5e6ad2',
                         padding: '6px 8px',
                         cursor: isUnresolved || isPending ? 'not-allowed' : 'pointer',
                       }}
@@ -877,7 +877,7 @@ export default function DashboardPage() {
 
         {/* SECTION 6 — Scoring criteria (manager-only, same role-gate pattern as Team Management) */}
         {isManager && (
-          <div style={{ background: '#0d1117', border: '1px solid rgba(0,200,224,0.15)', padding: 24, marginBottom: 16 }}>
+          <div style={{ background: '#1c1917', border: '1px solid rgba(94,106,210,0.15)', padding: 24, marginBottom: 16 }}>
             <div style={{ fontSize: 10, letterSpacing: '0.15em', color: 'rgba(255,255,255,0.4)', marginBottom: 8 }}>SCORING CRITERIA</div>
             <p style={{ fontSize: 11, color: 'rgba(255,255,255,0.3)', marginBottom: 8 }}>
               These are the skill dimensions reps are scored on. All criteria are weighted equally.{orgId ? ` They apply to everyone who signs in with an @${orgId} email, and to no one else.` : ''}
@@ -897,7 +897,7 @@ export default function DashboardPage() {
                       onChange={(e) => updateCriterionField(i, 'name', e.target.value)}
                       placeholder="Name (e.g. Discovery Quality)"
                       style={{
-                        flex: '0 0 200px', background: '#0a0d14', border: '1px solid rgba(255,255,255,0.15)',
+                        flex: '0 0 200px', background: '#0c0a09', border: '1px solid rgba(255,255,255,0.15)',
                         color: '#fff', fontSize: 12, fontFamily: 'monospace', padding: '8px 10px'
                       }}
                     />
@@ -906,7 +906,7 @@ export default function DashboardPage() {
                       onChange={(e) => updateCriterionField(i, 'description', e.target.value)}
                       placeholder="Description / rubric for the AI grader"
                       style={{
-                        flex: 1, background: '#0a0d14', border: '1px solid rgba(255,255,255,0.15)',
+                        flex: 1, background: '#0c0a09', border: '1px solid rgba(255,255,255,0.15)',
                         color: '#fff', fontSize: 12, fontFamily: 'monospace', padding: '8px 10px'
                       }}
                     />
@@ -930,8 +930,8 @@ export default function DashboardPage() {
                     disabled={criteria.length >= 10}
                     style={{
                       fontSize: 10, fontWeight: 700, letterSpacing: '0.05em', fontFamily: 'monospace',
-                      background: 'transparent', border: '1px solid rgba(0,200,224,0.4)',
-                      color: criteria.length >= 10 ? 'rgba(255,255,255,0.2)' : '#00c8e0',
+                      background: 'transparent', border: '1px solid rgba(94,106,210,0.4)',
+                      color: criteria.length >= 10 ? 'rgba(255,255,255,0.2)' : '#5e6ad2',
                       padding: '8px 14px', cursor: criteria.length >= 10 ? 'not-allowed' : 'pointer'
                     }}
                   >
@@ -942,7 +942,7 @@ export default function DashboardPage() {
                     disabled={criteriaSaving}
                     style={{
                       fontSize: 10, fontWeight: 700, letterSpacing: '0.05em', fontFamily: 'monospace',
-                      background: '#00c8e0', border: '1px solid #00c8e0', color: '#0a0d14',
+                      background: '#5e6ad2', border: '1px solid #5e6ad2', color: '#ffffff',
                       padding: '8px 14px', cursor: criteriaSaving ? 'not-allowed' : 'pointer'
                     }}
                   >
@@ -960,7 +960,7 @@ export default function DashboardPage() {
                     RESET TO DEFAULTS
                   </button>
                   {criteriaSaved && !criteriaSaving && (
-                    <span style={{ fontSize: 11, color: '#00c8e0', alignSelf: 'center' }}>Saved.</span>
+                    <span style={{ fontSize: 11, color: '#5e6ad2', alignSelf: 'center' }}>Saved.</span>
                   )}
                 </div>
               </>
@@ -970,7 +970,7 @@ export default function DashboardPage() {
 
         {/* SECTION 7 - Product documents (shown only when the server says this user can manage them) */}
         {docsMeta?.canManage && (
-          <div style={{ background: '#0d1117', border: '1px solid rgba(0,200,224,0.15)', padding: 24, marginBottom: 16 }}>
+          <div style={{ background: '#1c1917', border: '1px solid rgba(94,106,210,0.15)', padding: 24, marginBottom: 16 }}>
             <div style={{ fontSize: 10, letterSpacing: '0.15em', color: 'rgba(255,255,255,0.4)', marginBottom: 8 }}>PRODUCT DOCUMENTS</div>
             <p style={{ fontSize: 11, color: 'rgba(255,255,255,0.3)', marginBottom: 8 }}>
               Product sheets, pricing guides and FAQs for your team's products. Stored in {docsMeta.workspaceLabel} only
@@ -995,7 +995,7 @@ export default function DashboardPage() {
                   fontSize: 10, fontWeight: 700, letterSpacing: '0.05em', fontFamily: 'monospace',
                   background: docsMeta.useInPracticeCalls ? 'transparent' : '#f5a623',
                   border: '1px solid #f5a623',
-                  color: docsMeta.useInPracticeCalls ? '#f5a623' : '#0a0d14',
+                  color: docsMeta.useInPracticeCalls ? '#f5a623' : '#ffffff',
                   padding: '8px 14px', cursor: switchSaving ? 'not-allowed' : 'pointer'
                 }}
               >
@@ -1034,14 +1034,14 @@ export default function DashboardPage() {
               onChange={(e) => setDocName(e.target.value)}
               placeholder="Document name (e.g. Product A pricing guide)"
               style={{
-                width: '100%', boxSizing: 'border-box', background: '#0a0d14', border: '1px solid rgba(255,255,255,0.15)',
+                width: '100%', boxSizing: 'border-box', background: '#0c0a09', border: '1px solid rgba(255,255,255,0.15)',
                 color: '#fff', fontSize: 12, fontFamily: 'monospace', padding: '8px 10px', marginBottom: 8
               }}
             />
             {docFile ? (
               <div style={{
-                width: '100%', boxSizing: 'border-box', background: '#0a0d14', border: '1px solid rgba(80,200,220,0.4)',
-                color: '#00c8e0', fontSize: 12, fontFamily: 'monospace', padding: '12px 10px', marginBottom: 8,
+                width: '100%', boxSizing: 'border-box', background: '#0c0a09', border: '1px solid rgba(94,106,210,0.4)',
+                color: '#5e6ad2', fontSize: 12, fontFamily: 'monospace', padding: '12px 10px', marginBottom: 8,
                 display: 'flex', alignItems: 'center', gap: 8
               }}>
                 <span style={{ fontSize: 16 }}>📄</span>
@@ -1058,7 +1058,7 @@ export default function DashboardPage() {
                 placeholder="Paste text here, or upload a PDF / DOCX / TXT file below"
                 rows={6}
                 style={{
-                  width: '100%', boxSizing: 'border-box', background: '#0a0d14', border: '1px solid rgba(255,255,255,0.15)',
+                  width: '100%', boxSizing: 'border-box', background: '#0c0a09', border: '1px solid rgba(255,255,255,0.15)',
                   color: '#fff', fontSize: 12, fontFamily: 'monospace', padding: '8px 10px', marginBottom: 8
                 }}
               />
@@ -1070,7 +1070,7 @@ export default function DashboardPage() {
                 disabled={docSaving || (!docFile && !docText) || docsMeta.docs.length >= docsMeta.limits.maxDocs}
                 style={{
                   fontSize: 10, fontWeight: 700, letterSpacing: '0.05em', fontFamily: 'monospace',
-                  background: '#00c8e0', border: '1px solid #00c8e0', color: '#0a0d14',
+                  background: '#5e6ad2', border: '1px solid #5e6ad2', color: '#ffffff',
                   padding: '8px 14px', cursor: docSaving ? 'not-allowed' : 'pointer'
                 }}
               >
@@ -1085,7 +1085,7 @@ export default function DashboardPage() {
 
         {/* SECTION 8 - Integrations (same visibility rule as product documents) */}
         {docsMeta?.canManage && (
-          <div style={{ background: '#0d1117', border: '1px solid rgba(0,200,224,0.15)', padding: 24, marginBottom: 16 }}>
+          <div style={{ background: '#1c1917', border: '1px solid rgba(94,106,210,0.15)', padding: 24, marginBottom: 16 }}>
             <div style={{ fontSize: 10, letterSpacing: '0.15em', color: 'rgba(255,255,255,0.4)', marginBottom: 8 }}>INTEGRATIONS</div>
             <p style={{ fontSize: 11, color: '#f5a623', lineHeight: 1.6, marginBottom: 16 }}>
               When a rep finishes a practice call, RepReady sends one message to each address you add below: the rep's email, the buyer,
@@ -1106,12 +1106,12 @@ export default function DashboardPage() {
                     value={integInputs[kind]}
                     onChange={(e) => setIntegInputs(v => ({ ...v, [kind]: e.target.value }))}
                     placeholder={hint}
-                    style={{ flex: 1, minWidth: 220, background: '#0a0d14', border: '1px solid rgba(255,255,255,0.15)', color: '#fff', fontSize: 12, fontFamily: 'monospace', padding: '8px 10px' }}
+                    style={{ flex: 1, minWidth: 220, background: '#0c0a09', border: '1px solid rgba(255,255,255,0.15)', color: '#fff', fontSize: 12, fontFamily: 'monospace', padding: '8px 10px' }}
                   />
                   <button
                     onClick={() => saveIntegration(kind, integInputs[kind])}
                     disabled={integBusy === kind || !integInputs[kind]}
-                    style={{ fontSize: 10, fontWeight: 700, letterSpacing: '0.05em', fontFamily: 'monospace', background: '#00c8e0', border: '1px solid #00c8e0', color: '#0a0d14', padding: '8px 14px', cursor: integBusy === kind ? 'not-allowed' : 'pointer' }}
+                    style={{ fontSize: 10, fontWeight: 700, letterSpacing: '0.05em', fontFamily: 'monospace', background: '#5e6ad2', border: '1px solid #5e6ad2', color: '#ffffff', padding: '8px 14px', cursor: integBusy === kind ? 'not-allowed' : 'pointer' }}
                   >
                     SAVE
                   </button>
@@ -1120,7 +1120,7 @@ export default function DashboardPage() {
                       <button
                         onClick={() => testIntegration(kind)}
                         disabled={integBusy === kind}
-                        style={{ fontSize: 10, fontWeight: 700, letterSpacing: '0.05em', fontFamily: 'monospace', background: 'transparent', border: '1px solid rgba(0,200,224,0.4)', color: '#00c8e0', padding: '8px 14px', cursor: 'pointer' }}
+                        style={{ fontSize: 10, fontWeight: 700, letterSpacing: '0.05em', fontFamily: 'monospace', background: 'transparent', border: '1px solid rgba(94,106,210,0.4)', color: '#5e6ad2', padding: '8px 14px', cursor: 'pointer' }}
                       >
                         SEND TEST
                       </button>
@@ -1149,7 +1149,7 @@ export default function DashboardPage() {
               <div style={{ fontSize: 10, letterSpacing: '0.1em', color: 'rgba(255,255,255,0.5)', marginBottom: 6 }}>EXPORT SCORES</div>
               <a
                 href="/api/admin/export-sessions"
-                style={{ fontSize: 10, fontWeight: 700, letterSpacing: '0.05em', fontFamily: 'monospace', border: '1px solid rgba(0,200,224,0.4)', color: '#00c8e0', padding: '8px 14px', textDecoration: 'none', display: 'inline-block' }}
+                style={{ fontSize: 10, fontWeight: 700, letterSpacing: '0.05em', fontFamily: 'monospace', border: '1px solid rgba(94,106,210,0.4)', color: '#5e6ad2', padding: '8px 14px', textDecoration: 'none', display: 'inline-block' }}
               >
                 DOWNLOAD CSV
               </a>
@@ -1162,11 +1162,11 @@ export default function DashboardPage() {
         {docsMeta?.canManage && (() => {
           const label = crm?.providerLabel || 'your CRM'
           const form = CRM_FORMS[crmProvider]
-          const inputStyle = { flex: 1, minWidth: 220, background: '#0a0d14', border: '1px solid rgba(255,255,255,0.15)', color: '#fff', fontSize: 12, fontFamily: 'monospace', padding: '8px 10px' }
-          const toggleBtn = (on) => ({ fontSize: 10, fontWeight: 700, letterSpacing: '0.05em', fontFamily: 'monospace', background: on ? 'transparent' : '#f5a623', border: '1px solid #f5a623', color: on ? '#f5a623' : '#0a0d14', padding: '8px 14px', cursor: crmBusy ? 'not-allowed' : 'pointer' })
+          const inputStyle = { flex: 1, minWidth: 220, background: '#0c0a09', border: '1px solid rgba(255,255,255,0.15)', color: '#fff', fontSize: 12, fontFamily: 'monospace', padding: '8px 10px' }
+          const toggleBtn = (on) => ({ fontSize: 10, fontWeight: 700, letterSpacing: '0.05em', fontFamily: 'monospace', background: on ? 'transparent' : '#f5a623', border: '1px solid #f5a623', color: on ? '#f5a623' : '#ffffff', padding: '8px 14px', cursor: crmBusy ? 'not-allowed' : 'pointer' })
           const ready = form.fields.every(f => f.type === 'select' ? true : (crmForm[f.key] || '').trim())
           return (
-          <div style={{ background: '#0d1117', border: '1px solid rgba(0,200,224,0.15)', padding: 24, marginBottom: 16 }}>
+          <div style={{ background: '#1c1917', border: '1px solid rgba(94,106,210,0.15)', padding: 24, marginBottom: 16 }}>
             <div style={{ fontSize: 10, letterSpacing: '0.15em', color: 'rgba(255,255,255,0.4)', marginBottom: 8 }}>
               CRM {crm?.connected ? `· ${crm.providerLabel.toUpperCase()} CONNECTED (${crm.credentials})` : '· NOT CONNECTED'}
             </div>
@@ -1177,7 +1177,7 @@ export default function DashboardPage() {
                     <button
                       key={p.id}
                       onClick={() => { setCrmProvider(p.id); setCrmForm({}); setCrmMsg('') }}
-                      style={{ fontSize: 10, fontWeight: 700, letterSpacing: '0.05em', fontFamily: 'monospace', background: crmProvider === p.id ? '#00c8e0' : 'transparent', border: '1px solid #00c8e0', color: crmProvider === p.id ? '#0a0d14' : '#00c8e0', padding: '6px 12px', cursor: 'pointer' }}
+                      style={{ fontSize: 10, fontWeight: 700, letterSpacing: '0.05em', fontFamily: 'monospace', background: crmProvider === p.id ? '#5e6ad2' : 'transparent', border: '1px solid #5e6ad2', color: crmProvider === p.id ? '#ffffff' : '#5e6ad2', padding: '6px 12px', cursor: 'pointer' }}
                     >
                       {p.label.toUpperCase()}
                     </button>
@@ -1214,7 +1214,7 @@ export default function DashboardPage() {
                       if (await crmCall('/api/admin/crm', 'POST', payload, 'Connected.')) setCrmForm({})
                     }}
                     disabled={crmBusy || !ready}
-                    style={{ fontSize: 10, fontWeight: 700, letterSpacing: '0.05em', fontFamily: 'monospace', background: '#00c8e0', border: '1px solid #00c8e0', color: '#0a0d14', padding: '8px 14px', cursor: crmBusy ? 'not-allowed' : 'pointer' }}
+                    style={{ fontSize: 10, fontWeight: 700, letterSpacing: '0.05em', fontFamily: 'monospace', background: '#5e6ad2', border: '1px solid #5e6ad2', color: '#ffffff', padding: '8px 14px', cursor: crmBusy ? 'not-allowed' : 'pointer' }}
                   >
                     {crmBusy ? 'CHECKING…' : 'CONNECT'}
                   </button>
@@ -1263,9 +1263,9 @@ export default function DashboardPage() {
 
         {/* SECTION 10 - Gong import (same visibility rule as the other settings) */}
         {docsMeta?.canManage && (() => {
-          const inputStyle = { flex: 1, minWidth: 220, background: '#0a0d14', border: '1px solid rgba(255,255,255,0.15)', color: '#fff', fontSize: 12, fontFamily: 'monospace', padding: '8px 10px' }
+          const inputStyle = { flex: 1, minWidth: 220, background: '#0c0a09', border: '1px solid rgba(255,255,255,0.15)', color: '#fff', fontSize: 12, fontFamily: 'monospace', padding: '8px 10px' }
           return (
-          <div style={{ background: '#0d1117', border: '1px solid rgba(0,200,224,0.15)', padding: 24, marginBottom: 16 }}>
+          <div style={{ background: '#1c1917', border: '1px solid rgba(94,106,210,0.15)', padding: 24, marginBottom: 16 }}>
             <div style={{ fontSize: 10, letterSpacing: '0.15em', color: 'rgba(255,255,255,0.4)', marginBottom: 8 }}>
               GONG {gong?.connected ? `· CONNECTED (${gong.credentials})` : '· NOT CONNECTED'}
             </div>
@@ -1284,7 +1284,7 @@ export default function DashboardPage() {
                   <button
                     onClick={async () => { if (await gongCall('/api/admin/gong', 'POST', gongForm, 'Connected.')) setGongForm({ baseUrl: '', accessKey: '', accessSecret: '' }) }}
                     disabled={gongBusy || !gongForm.accessKey.trim() || !gongForm.accessSecret.trim()}
-                    style={{ fontSize: 10, fontWeight: 700, letterSpacing: '0.05em', fontFamily: 'monospace', background: '#00c8e0', border: '1px solid #00c8e0', color: '#0a0d14', padding: '8px 14px', cursor: gongBusy ? 'not-allowed' : 'pointer' }}
+                    style={{ fontSize: 10, fontWeight: 700, letterSpacing: '0.05em', fontFamily: 'monospace', background: '#5e6ad2', border: '1px solid #5e6ad2', color: '#ffffff', padding: '8px 14px', cursor: gongBusy ? 'not-allowed' : 'pointer' }}
                   >
                     {gongBusy ? 'CHECKING…' : 'CONNECT'}
                   </button>
@@ -1304,7 +1304,7 @@ export default function DashboardPage() {
                   <button
                     onClick={() => gongCall('/api/admin/gong/settings', 'POST', { enabled: !gong.enabled })}
                     disabled={gongBusy}
-                    style={{ fontSize: 10, fontWeight: 700, letterSpacing: '0.05em', fontFamily: 'monospace', background: gong.enabled ? 'transparent' : '#f5a623', border: '1px solid #f5a623', color: gong.enabled ? '#f5a623' : '#0a0d14', padding: '8px 14px', cursor: gongBusy ? 'not-allowed' : 'pointer' }}
+                    style={{ fontSize: 10, fontWeight: 700, letterSpacing: '0.05em', fontFamily: 'monospace', background: gong.enabled ? 'transparent' : '#f5a623', border: '1px solid #f5a623', color: gong.enabled ? '#f5a623' : '#ffffff', padding: '8px 14px', cursor: gongBusy ? 'not-allowed' : 'pointer' }}
                   >
                     {gong.enabled ? 'TURN OFF' : 'I UNDERSTAND, TURN ON'}
                   </button>
@@ -1325,11 +1325,11 @@ export default function DashboardPage() {
 
         {/* SECTION 11 - Assigned practice (manager-only) */}
         {isManager && (() => {
-          const inputStyle = { background: '#0a0d14', border: '1px solid rgba(255,255,255,0.15)', color: '#fff', fontSize: 12, fontFamily: 'monospace', padding: '8px 10px', minWidth: 140 }
+          const inputStyle = { background: '#0c0a09', border: '1px solid rgba(255,255,255,0.15)', color: '#fff', fontSize: 12, fontFamily: 'monospace', padding: '8px 10px', minWidth: 140 }
           const STATUS = { done: ['DONE', '#3ecf8e'], done_late: ['DONE LATE', '#f5a623'], attempted: ['TRIED, BELOW TARGET', '#f5a623'], overdue: ['OVERDUE', '#e84545'], pending: ['NOT STARTED', 'rgba(255,255,255,0.4)'] }
           const NAMES = { richard: 'Richard Vance', sandra: 'Sandra Chen', priya: 'Priya Malhotra', rakesh: 'Rakesh Iyer' }
           return (
-          <div style={{ background: '#0d1117', border: '1px solid rgba(0,200,224,0.15)', padding: 24, marginBottom: 16 }}>
+          <div style={{ background: '#1c1917', border: '1px solid rgba(94,106,210,0.15)', padding: 24, marginBottom: 16 }}>
             <div style={{ fontSize: 10, letterSpacing: '0.15em', color: 'rgba(255,255,255,0.4)', marginBottom: 8 }}>ASSIGNED PRACTICE</div>
             <p style={{ fontSize: 11, color: 'rgba(255,255,255,0.4)', lineHeight: 1.6, marginBottom: 12 }}>
               Ask your reps to practise a specific buyer by a date. A rep counts as done when they finish a call with that buyer after you create the assignment
@@ -1353,7 +1353,7 @@ export default function DashboardPage() {
             <button
               onClick={createAssignment}
               disabled={asgBusy || !asgForm.title.trim()}
-              style={{ fontSize: 10, fontWeight: 700, letterSpacing: '0.05em', fontFamily: 'monospace', background: '#00c8e0', border: '1px solid #00c8e0', color: '#0a0d14', padding: '8px 14px', cursor: asgBusy ? 'not-allowed' : 'pointer' }}
+              style={{ fontSize: 10, fontWeight: 700, letterSpacing: '0.05em', fontFamily: 'monospace', background: '#5e6ad2', border: '1px solid #5e6ad2', color: '#ffffff', padding: '8px 14px', cursor: asgBusy ? 'not-allowed' : 'pointer' }}
             >
               {asgBusy ? 'SAVING…' : 'ASSIGN'}
             </button>
@@ -1373,7 +1373,7 @@ export default function DashboardPage() {
                       {a.progress.completionPct == null ? 'No reps yet' : `${a.progress.done} of ${a.progress.total} done (${a.progress.completionPct}%)`}
                       {a.progress.overdue > 0 && <span style={{ color: '#e84545' }}> · {a.progress.overdue} overdue</span>}
                     </div>
-                    <button onClick={() => setAsgOpen(asgOpen === a.id ? '' : a.id)} style={{ fontSize: 10, background: 'none', border: 'none', color: '#00c8e0', cursor: 'pointer', fontFamily: 'monospace', padding: 0, marginRight: 12 }}>
+                    <button onClick={() => setAsgOpen(asgOpen === a.id ? '' : a.id)} style={{ fontSize: 10, background: 'none', border: 'none', color: '#5e6ad2', cursor: 'pointer', fontFamily: 'monospace', padding: 0, marginRight: 12 }}>
                       {asgOpen === a.id ? 'HIDE REPS' : 'SHOW REPS'}
                     </button>
                     <button onClick={() => deleteAssignment(a.id)} disabled={asgBusy} style={{ fontSize: 10, background: 'none', border: 'none', color: '#e84545', cursor: 'pointer', fontFamily: 'monospace', padding: 0 }}>DELETE</button>
@@ -1400,10 +1400,10 @@ export default function DashboardPage() {
 
         {/* SECTION 12 - Custom buyer scenarios (same visibility rule as the other settings) */}
         {docsMeta?.canManage && (() => {
-          const inputStyle = { background: '#0a0d14', border: '1px solid rgba(255,255,255,0.15)', color: '#fff', fontSize: 12, fontFamily: 'monospace', padding: '8px 10px', width: '100%', boxSizing: 'border-box', marginBottom: 8 }
+          const inputStyle = { background: '#0c0a09', border: '1px solid rgba(255,255,255,0.15)', color: '#fff', fontSize: 12, fontFamily: 'monospace', padding: '8px 10px', width: '100%', boxSizing: 'border-box', marginBottom: 8 }
           const agentReady = !!process.env.NEXT_PUBLIC_CUSTOM_AGENT_ID
           return (
-          <div style={{ background: '#0d1117', border: '1px solid rgba(0,200,224,0.15)', padding: 24, marginBottom: 16 }}>
+          <div style={{ background: '#1c1917', border: '1px solid rgba(94,106,210,0.15)', padding: 24, marginBottom: 16 }}>
             <div style={{ fontSize: 10, letterSpacing: '0.15em', color: 'rgba(255,255,255,0.4)', marginBottom: 8 }}>YOUR COMPANY&apos;S BUYERS</div>
             <p style={{ fontSize: 11, color: 'rgba(255,255,255,0.4)', lineHeight: 1.6, marginBottom: 12 }}>
               Describe a buyer your reps meet in real life and they can practise against it. The text you write is shown to your own reps when they start the call and is sent to ElevenLabs, our voice provider (outside India), so the AI can play the buyer. It is not sent to the scoring model.
@@ -1432,7 +1432,7 @@ export default function DashboardPage() {
               <button
                 onClick={createScenario}
                 disabled={scnBusy || !scnForm.name.trim() || !scnForm.buyerRole.trim() || !scnForm.situation.trim()}
-                style={{ fontSize: 10, fontWeight: 700, letterSpacing: '0.05em', fontFamily: 'monospace', background: '#00c8e0', border: '1px solid #00c8e0', color: '#0a0d14', padding: '8px 14px', marginBottom: 8, cursor: scnBusy ? 'not-allowed' : 'pointer' }}
+                style={{ fontSize: 10, fontWeight: 700, letterSpacing: '0.05em', fontFamily: 'monospace', background: '#5e6ad2', border: '1px solid #5e6ad2', color: '#ffffff', padding: '8px 14px', marginBottom: 8, cursor: scnBusy ? 'not-allowed' : 'pointer' }}
               >
                 {scnBusy ? 'SAVING…' : 'SAVE BUYER'}
               </button>
@@ -1451,7 +1451,7 @@ export default function DashboardPage() {
           )
         })()}
 
-        <div style={{ border: '1px solid rgba(0,200,224,0.1)', padding: '12px 16px', fontSize: 11, color: 'rgba(255,255,255,0.3)', lineHeight: 1.6 }}>
+        <div style={{ border: '1px solid rgba(94,106,210,0.1)', padding: '12px 16px', fontSize: 11, color: 'rgba(255,255,255,0.3)', lineHeight: 1.6 }}>
           SESSION DATA · MONGODB ATLAS MUMBAI · NEVER USED TO TRAIN AI · DPDP ACT 2023 COMPLIANT · DELETE: privacy@repready.site
         </div>
 

@@ -6,7 +6,7 @@ import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 
 function scoreColor(score) {
-  if (score >= 70) return '#00c8e0'
+  if (score >= 70) return '#5e6ad2'
   if (score >= 40) return '#f5a623'
   return '#e84545'
 }
@@ -20,7 +20,7 @@ function percentileLabel(p) {
 }
 
 function percentileColor(p) {
-  if (p >= 75) return '#00c8e0'
+  if (p >= 75) return '#5e6ad2'
   if (p >= 50) return '#4ade80'
   if (p >= 25) return '#f5a623'
   return '#e84545'
@@ -88,7 +88,7 @@ export default function BenchmarksPageClient() {
       {/* Header */}
       <div style={{ background: 'rgba(255,255,255,0.03)', borderBottom: '1px solid rgba(255,255,255,0.06)', padding: '16px 40px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-          <span style={{ color: '#00c8e0', fontWeight: 900, fontSize: 16, letterSpacing: '0.1em' }}>REPREADY</span>
+          <span style={{ color: '#5e6ad2', fontWeight: 900, fontSize: 16, letterSpacing: '0.1em' }}>REPREADY</span>
           <span style={{ color: 'rgba(255,255,255,0.2)' }}>//</span>
           <span style={{ color: '#ffd700', fontSize: 12, letterSpacing: '0.15em' }}>TEAM BENCHMARKS</span>
         </div>
@@ -101,7 +101,7 @@ export default function BenchmarksPageClient() {
           <Link href="/dashboard/assignments" style={{ fontSize: 11, color: '#ffd700', textDecoration: 'none', letterSpacing: '0.1em' }}>AUTO ASSIGN →</Link>
           <Link href="/dashboard/lms" style={{ fontSize: 11, color: '#ffd700', textDecoration: 'none', letterSpacing: '0.1em' }}>LMS →</Link>
           {isManager && <Link href="/dashboard/admin" style={{ fontSize: 11, color: '#e84545', textDecoration: 'none', letterSpacing: '0.1em', fontWeight: 700 }}>ADMIN →</Link>}
-          <Link href="/deck" style={{ fontSize: 11, color: '#00c8e0', textDecoration: 'none', letterSpacing: '0.1em' }}>← BACK TO APP</Link>
+          <Link href="/deck" style={{ fontSize: 11, color: '#5e6ad2', textDecoration: 'none', letterSpacing: '0.1em' }}>← BACK TO APP</Link>
         </div>
       </div>
 
@@ -122,7 +122,7 @@ export default function BenchmarksPageClient() {
                 style={{
                   padding: '6px 14px', borderRadius: 6, border: 'none', cursor: 'pointer',
                   fontSize: 11, letterSpacing: '0.1em', fontWeight: 600,
-                  background: range === r ? '#00c8e0' : 'rgba(255,255,255,0.06)',
+                  background: range === r ? '#5e6ad2' : 'rgba(255,255,255,0.06)',
                   color: range === r ? '#0a0a0f' : 'rgba(255,255,255,0.4)'
                 }}>
                 {r}D
@@ -143,7 +143,7 @@ export default function BenchmarksPageClient() {
             {team && (
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: 16, marginBottom: 32 }}>
                 <StatCard label="TEAM AVG SCORE" value={team.avgScore} color={scoreColor(team.avgScore)} />
-                <StatCard label="TOTAL REPS" value={team.totalReps} color="#00c8e0" />
+                <StatCard label="TOTAL REPS" value={team.totalReps} color="#5e6ad2" />
                 <StatCard label="TOTAL SESSIONS" value={team.totalSessions} color="rgba(255,255,255,0.6)" />
                 <StatCard label="AVG VELOCITY" value={`${team.avgVelocity >= 0 ? '+' : ''}${team.avgVelocity}`} color={team.avgVelocity >= 0 ? '#4ade80' : '#e84545'} />
                 <StatCard label="AVG PRACTICE/WK" value={team.avgSessionsPerWeek} color="#ffd700" />
@@ -159,7 +159,7 @@ export default function BenchmarksPageClient() {
                 {distribution.map((bucket, i) => {
                   const maxCount = Math.max(...distribution.map(d => d.count), 1)
                   const heightPct = (bucket.count / maxCount) * 100
-                  const barColors = ['#e84545', '#f5a623', '#f5a623', '#4ade80', '#00c8e0']
+                  const barColors = ['#e84545', '#f5a623', '#f5a623', '#4ade80', '#5e6ad2']
                   return (
                     <div key={bucket.label} style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8 }}>
                       <span style={{ fontSize: 12, fontWeight: 700, color: barColors[i] }}>{bucket.count}</span>
@@ -201,12 +201,12 @@ export default function BenchmarksPageClient() {
                       <div style={{
                         position: 'absolute', top: 8, height: 16, borderRadius: 4,
                         left: `${dim.stats.p25}%`, width: `${Math.max(dim.stats.p75 - dim.stats.p25, 2)}%`,
-                        background: 'rgba(0,200,224,0.25)', border: '1px solid rgba(0,200,224,0.4)'
+                        background: 'rgba(94,106,210,0.25)', border: '1px solid rgba(94,106,210,0.4)'
                       }} />
                       {/* Median marker */}
                       <div style={{
                         position: 'absolute', top: 6, width: 3, height: 20, borderRadius: 2,
-                        left: `${dim.stats.median}%`, background: '#00c8e0'
+                        left: `${dim.stats.median}%`, background: '#5e6ad2'
                       }} />
                       {/* Min marker */}
                       <div style={{
@@ -288,7 +288,7 @@ export default function BenchmarksPageClient() {
                       style={{
                         display: 'grid', gridTemplateColumns: '50px 1fr 80px 80px 80px 100px 80px', gap: 8,
                         padding: '12px', cursor: 'pointer', borderRadius: 8,
-                        background: isExpanded ? 'rgba(0,200,224,0.05)' : 'transparent',
+                        background: isExpanded ? 'rgba(94,106,210,0.05)' : 'transparent',
                         borderBottom: '1px solid rgba(255,255,255,0.03)',
                         transition: 'background 0.2s'
                       }}>

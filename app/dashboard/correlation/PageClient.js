@@ -27,7 +27,7 @@ function liftArrow(lift) {
 }
 
 function insightColor(severity) {
-  if (severity === 'positive') return '#00c8e0'
+  if (severity === 'positive') return '#5e6ad2'
   if (severity === 'negative' || severity === 'high') return '#e84545'
   if (severity === 'medium') return '#f5a623'
   return 'rgba(255,255,255,0.5)'
@@ -80,7 +80,7 @@ export default function CorrelationPageClient() {
     <div style={{ display: 'flex', gap: 8, justifyContent: 'center', marginBottom: 28 }}>
       {[30, 60, 90, 180].map(r => (
         <button key={r} onClick={() => setRange(r)} style={{
-          background: range === r ? '#00c8e0' : 'rgba(255,255,255,0.06)',
+          background: range === r ? '#5e6ad2' : 'rgba(255,255,255,0.06)',
           color: range === r ? '#0a0a0f' : 'rgba(255,255,255,0.5)',
           border: 'none', borderRadius: 6, padding: '6px 14px', fontSize: 12,
           fontWeight: range === r ? 700 : 500, cursor: 'pointer', letterSpacing: '0.05em'
@@ -210,7 +210,7 @@ export default function CorrelationPageClient() {
         <div style={{ maxWidth: 900, margin: '0 auto 36px' }}>
           <h2 style={{ fontSize: 14, fontWeight: 700, letterSpacing: '0.08em', color: 'rgba(255,255,255,0.5)', marginBottom: 14, textTransform: 'uppercase' }}>Win Rate: Practiced vs Unpracticed</h2>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
-            <WinRateBar label="Practiced Deals" winRate={wrc.practiced.winRate} deals={wrc.practiced.deals} won={wrc.practiced.won} color="#00c8e0" />
+            <WinRateBar label="Practiced Deals" winRate={wrc.practiced.winRate} deals={wrc.practiced.deals} won={wrc.practiced.won} color="#5e6ad2" />
             <WinRateBar label="Unpracticed Deals" winRate={wrc.unpracticed.winRate} deals={wrc.unpracticed.deals} won={wrc.unpracticed.won} color="rgba(255,255,255,0.25)" />
           </div>
         </div>
@@ -225,7 +225,7 @@ export default function CorrelationPageClient() {
             {data.scoreCorrelation.map((b, i) => (
               <div key={i} style={{
                 background: 'rgba(255,255,255,0.03)', borderRadius: 10, padding: 16, textAlign: 'center',
-                border: b.totalDeals > 0 ? `1px solid rgba(0,200,224,${Math.min(0.1 + (b.winRate || 0) / 200, 0.5)})` : '1px solid rgba(255,255,255,0.06)'
+                border: b.totalDeals > 0 ? `1px solid rgba(94,106,210,${Math.min(0.1 + (b.winRate || 0) / 200, 0.5)})` : '1px solid rgba(255,255,255,0.06)'
               }}>
                 <div style={{ fontSize: 11, color: 'rgba(255,255,255,0.4)', letterSpacing: '0.08em', marginBottom: 8 }}>SCORE {b.bracket}</div>
                 <div style={{ fontSize: 28, fontWeight: 800, color: b.winRate !== null ? (b.winRate >= 60 ? '#4ade80' : b.winRate >= 40 ? '#f5a623' : '#e84545') : 'rgba(255,255,255,0.15)' }}>
@@ -286,11 +286,11 @@ export default function CorrelationPageClient() {
                   {dim.avgScoreWonDeals !== null && (
                     <div style={{
                       position: 'absolute', left: 0, top: 0, height: '100%', borderRadius: 4,
-                      width: `${dim.avgScoreWonDeals}%`, background: 'rgba(0,200,224,0.5)'
+                      width: `${dim.avgScoreWonDeals}%`, background: 'rgba(94,106,210,0.5)'
                     }} />
                   )}
                 </div>
-                <div style={{ fontSize: 11, color: '#00c8e0', textAlign: 'center' }}>Won: {dim.avgScoreWonDeals ?? '—'}</div>
+                <div style={{ fontSize: 11, color: '#5e6ad2', textAlign: 'center' }}>Won: {dim.avgScoreWonDeals ?? '—'}</div>
                 <div style={{ fontSize: 11, color: '#e84545', textAlign: 'center' }}>Lost: {dim.avgScoreLostDeals ?? '—'}</div>
                 <div style={{
                   fontSize: 12, fontWeight: 700, textAlign: 'center',

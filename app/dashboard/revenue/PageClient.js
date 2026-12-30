@@ -13,7 +13,7 @@ function formatCurrency(value) {
 }
 
 function insightColor(severity) {
-  if (severity === 'positive') return '#00c8e0'
+  if (severity === 'positive') return '#5e6ad2'
   if (severity === 'negative' || severity === 'high') return '#e84545'
   if (severity === 'medium') return '#f5a623'
   return 'rgba(255,255,255,0.5)'
@@ -27,7 +27,7 @@ function insightIcon(severity) {
 }
 
 function scoreColor(score) {
-  if (score >= 70) return '#00c8e0'
+  if (score >= 70) return '#5e6ad2'
   if (score >= 40) return '#f5a623'
   return '#e84545'
 }
@@ -84,7 +84,7 @@ export default function RevenuePageClient() {
       {/* Header */}
       <div style={{ background: 'rgba(255,255,255,0.03)', borderBottom: '1px solid rgba(255,255,255,0.06)', padding: '16px 40px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-          <span style={{ color: '#00c8e0', fontWeight: 900, fontSize: 16, letterSpacing: '0.1em' }}>REPREADY</span>
+          <span style={{ color: '#5e6ad2', fontWeight: 900, fontSize: 16, letterSpacing: '0.1em' }}>REPREADY</span>
           <span style={{ color: 'rgba(255,255,255,0.2)' }}>//</span>
           <span style={{ color: '#ffd700', fontSize: 12, letterSpacing: '0.15em' }}>REVENUE ATTRIBUTION</span>
         </div>
@@ -98,7 +98,7 @@ export default function RevenuePageClient() {
           <Link href="/dashboard/assignments" style={{ fontSize: 11, color: '#ffd700', textDecoration: 'none', letterSpacing: '0.1em' }}>AUTO ASSIGN →</Link>
           <Link href="/dashboard/lms" style={{ fontSize: 11, color: '#ffd700', textDecoration: 'none', letterSpacing: '0.1em' }}>LMS →</Link>
           {isManager && <Link href="/dashboard/admin" style={{ fontSize: 11, color: '#e84545', textDecoration: 'none', letterSpacing: '0.1em', fontWeight: 700 }}>ADMIN →</Link>}
-          <Link href="/deck" style={{ fontSize: 11, color: '#00c8e0', textDecoration: 'none', letterSpacing: '0.1em' }}>← BACK TO APP</Link>
+          <Link href="/deck" style={{ fontSize: 11, color: '#5e6ad2', textDecoration: 'none', letterSpacing: '0.1em' }}>← BACK TO APP</Link>
         </div>
       </div>
 
@@ -117,9 +117,9 @@ export default function RevenuePageClient() {
                 key={r}
                 onClick={() => setRange(r)}
                 style={{
-                  background: range === r ? 'rgba(0,200,224,0.15)' : 'rgba(255,255,255,0.04)',
-                  border: `1px solid ${range === r ? '#00c8e0' : 'rgba(255,255,255,0.08)'}`,
-                  color: range === r ? '#00c8e0' : 'rgba(255,255,255,0.4)',
+                  background: range === r ? 'rgba(94,106,210,0.15)' : 'rgba(255,255,255,0.04)',
+                  border: `1px solid ${range === r ? '#5e6ad2' : 'rgba(255,255,255,0.08)'}`,
+                  color: range === r ? '#5e6ad2' : 'rgba(255,255,255,0.4)',
                   padding: '6px 14px',
                   borderRadius: 6,
                   fontSize: 12,
@@ -152,7 +152,7 @@ export default function RevenuePageClient() {
                 label="Practiced Win Rate"
                 value={attr?.practicedWinRate != null ? `${attr.practicedWinRate}%` : '—'}
                 sub={`${attr?.wonDeals || 0}W / ${attr?.lostDeals || 0}L of ${attr?.dealsWithOutcome || 0} closed`}
-                color="#00c8e0"
+                color="#5e6ad2"
               />
               <KpiCard
                 label="Attributed Revenue"
@@ -164,13 +164,13 @@ export default function RevenuePageClient() {
                 label="Pipeline (Practiced)"
                 value={formatCurrency(attr?.pipelinePracticed)}
                 sub={`${attr?.openDeals || 0} open deal${attr?.openDeals !== 1 ? 's' : ''}`}
-                color="#00c8e0"
+                color="#5e6ad2"
               />
               <KpiCard
                 label="Pipeline at Risk"
                 value={formatCurrency(attr?.pipelineAtRisk)}
                 sub="Open deals with avg score < 60"
-                color={attr?.pipelineAtRisk > 0 ? '#e84545' : '#00c8e0'}
+                color={attr?.pipelineAtRisk > 0 ? '#e84545' : '#5e6ad2'}
               />
             </div>
 
@@ -240,7 +240,7 @@ export default function RevenuePageClient() {
                             {deal.stage || '—'}
                           </td>
                           <td style={{ ...tdStyle, textAlign: 'center' }}>
-                            {deal.won && <span style={{ color: '#00c8e0', fontWeight: 700, fontSize: 11, letterSpacing: '0.08em' }}>WON</span>}
+                            {deal.won && <span style={{ color: '#5e6ad2', fontWeight: 700, fontSize: 11, letterSpacing: '0.08em' }}>WON</span>}
                             {deal.lost && <span style={{ color: '#e84545', fontWeight: 700, fontSize: 11, letterSpacing: '0.08em' }}>LOST</span>}
                             {deal.open && <span style={{ color: 'rgba(255,255,255,0.4)', fontSize: 11, letterSpacing: '0.08em' }}>OPEN</span>}
                           </td>
@@ -278,7 +278,7 @@ export default function RevenuePageClient() {
                           </td>
                           <td style={{ ...tdStyle, textAlign: 'center' }}>{rep.practicedDeals}</td>
                           <td style={{ ...tdStyle, textAlign: 'center' }}>{rep.practiceSessionsTotal}</td>
-                          <td style={{ ...tdStyle, textAlign: 'center', color: rep.wonDeals > 0 ? '#00c8e0' : 'rgba(255,255,255,0.4)', fontWeight: rep.wonDeals > 0 ? 700 : 400 }}>
+                          <td style={{ ...tdStyle, textAlign: 'center', color: rep.wonDeals > 0 ? '#5e6ad2' : 'rgba(255,255,255,0.4)', fontWeight: rep.wonDeals > 0 ? 700 : 400 }}>
                             {rep.wonDeals}
                           </td>
                           <td style={{ ...tdStyle, textAlign: 'right', color: rep.attributedRevenue > 0 ? '#ffd700' : 'rgba(255,255,255,0.4)', fontWeight: 700 }}>

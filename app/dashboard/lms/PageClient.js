@@ -133,7 +133,7 @@ export default function LmsPage() {
     return <div style={{ background: '#0a0a0f', minHeight: '100vh', color: '#888', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>Loading...</div>
   }
 
-  const accent = '#00c8e0'
+  const accent = '#5e6ad2'
   const gold = '#ffd700'
   const bg = '#0a0a0f'
   const card = '#141420'

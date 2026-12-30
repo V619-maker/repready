@@ -20,7 +20,7 @@ export default function PrivacyPage() {
   return (
     <div className="min-h-screen bg-[#f5f6f8]">
       <div className="bg-white border-b border-slate-100 px-6 py-12 text-center">
-        <span className="inline-block bg-cyan-50 text-cyan-700 border border-cyan-200 text-[11px] font-bold uppercase tracking-widest px-3 py-1 rounded-full mb-4">Legal</span>
+        <span className="inline-block bg-indigo-50 text-indigo-700 border border-indigo-200 text-[11px] font-bold uppercase tracking-widest px-3 py-1 rounded-full mb-4">Legal</span>
         <h1 className="text-3xl font-black text-slate-900 tracking-tight mb-2">Privacy Policy</h1>
         <p className="text-slate-400 text-sm">Effective Date: December 17, 2026</p>
       </div>
@@ -102,11 +102,11 @@ export default function PrivacyPage() {
             <h2 className="text-base font-black text-slate-900 mb-3">11. Sub-processors</h2>
             <p className="text-slate-500 text-sm leading-relaxed mb-3">We use the following sub-processors to operate RepReady. Each processes a specific, limited category of your data as described below; see their own Data Processing Agreement for how they handle it.</p>
             <ul className="list-disc list-inside text-slate-500 text-sm space-y-1 leading-relaxed">
-              <li><strong className="text-slate-700">ElevenLabs</strong> — voice AI for practice personas — <a href="https://elevenlabs.io/dpa" target="_blank" rel="noopener noreferrer" className="text-cyan-600 hover:underline">Data Processing Agreement</a></li>
-              <li><strong className="text-slate-700">MongoDB Atlas</strong> — session data storage, Mumbai region (ap-south-1) — <a href="https://www.mongodb.com/legal/data-processing-agreement" target="_blank" rel="noopener noreferrer" className="text-cyan-600 hover:underline">Data Processing Agreement</a></li>
-              <li><strong className="text-slate-700">Clerk</strong> — authentication and user accounts — <a href="https://clerk.com/legal/dpa" target="_blank" rel="noopener noreferrer" className="text-cyan-600 hover:underline">Data Processing Agreement</a></li>
-              <li><strong className="text-slate-700">Google Gemini</strong> — AI scoring engine — <a href="https://cloud.google.com/terms/data-processing-addendum" target="_blank" rel="noopener noreferrer" className="text-cyan-600 hover:underline">Data Processing Addendum</a></li>
-              <li><strong className="text-slate-700">Vercel</strong> — hosting and infrastructure — <a href="https://vercel.com/legal/dpa" target="_blank" rel="noopener noreferrer" className="text-cyan-600 hover:underline">Data Processing Agreement</a></li>
+              <li><strong className="text-slate-700">ElevenLabs</strong> — voice AI for practice personas — <a href="https://elevenlabs.io/dpa" target="_blank" rel="noopener noreferrer" className="text-indigo-600 hover:underline">Data Processing Agreement</a></li>
+              <li><strong className="text-slate-700">MongoDB Atlas</strong> — session data storage, Mumbai region (ap-south-1) — <a href="https://www.mongodb.com/legal/data-processing-agreement" target="_blank" rel="noopener noreferrer" className="text-indigo-600 hover:underline">Data Processing Agreement</a></li>
+              <li><strong className="text-slate-700">Clerk</strong> — authentication and user accounts — <a href="https://clerk.com/legal/dpa" target="_blank" rel="noopener noreferrer" className="text-indigo-600 hover:underline">Data Processing Agreement</a></li>
+              <li><strong className="text-slate-700">Google Gemini</strong> — AI scoring engine — <a href="https://cloud.google.com/terms/data-processing-addendum" target="_blank" rel="noopener noreferrer" className="text-indigo-600 hover:underline">Data Processing Addendum</a></li>
+              <li><strong className="text-slate-700">Vercel</strong> — hosting and infrastructure — <a href="https://vercel.com/legal/dpa" target="_blank" rel="noopener noreferrer" className="text-indigo-600 hover:underline">Data Processing Agreement</a></li>
             </ul>
           </div>
           <div>
@@ -115,22 +115,22 @@ export default function PrivacyPage() {
           </div>
           <div>
             <h2 className="text-base font-black text-slate-900 mb-3">13. Your Rights</h2>
-            <p className="text-slate-500 text-sm leading-relaxed mb-3">You may request access to, correction of, or deletion of your personal data — including voice recordings, transcripts, and performance scores — at any time by contacting us at <a href="mailto:privacy@repready.site" className="text-cyan-600 hover:underline">privacy@repready.site</a>. We will respond within 30 days.</p>
+            <p className="text-slate-500 text-sm leading-relaxed mb-3">You may request access to, correction of, or deletion of your personal data — including voice recordings, transcripts, and performance scores — at any time by contacting us at <a href="mailto:privacy@repready.site" className="text-indigo-600 hover:underline">privacy@repready.site</a>. We will respond within 30 days.</p>
             <p className="text-slate-500 text-sm leading-relaxed mb-3">Upon a deletion request, RepReady performs an API-driven purge across all collections — sessions, real calls, score results, assignments, and CRM integration data. Audit log entries referencing the deleted user are anonymized (actor identifiers are removed) but retained for compliance purposes.</p>
             <p className="text-slate-500 text-sm leading-relaxed">You may also request a full export of your data for portability purposes.</p>
           </div>
           <div>
             <h2 className="text-base font-black text-slate-900 mb-3">14. Grievance Redressal</h2>
-            <p className="text-slate-500 text-sm leading-relaxed">In accordance with the Digital Personal Data Protection Act, 2023, RepReady has designated a Grievance Officer to address complaints regarding the processing of your personal data. You may raise a grievance by writing to our Grievance Officer at <a href="mailto:privacy@repready.site" className="text-cyan-600 hover:underline">privacy@repready.site</a>. We will acknowledge and respond to all grievances within 30 days of receipt.</p>
+            <p className="text-slate-500 text-sm leading-relaxed">In accordance with the Digital Personal Data Protection Act, 2023, RepReady has designated a Grievance Officer to address complaints regarding the processing of your personal data. You may raise a grievance by writing to our Grievance Officer at <a href="mailto:privacy@repready.site" className="text-indigo-600 hover:underline">privacy@repready.site</a>. We will acknowledge and respond to all grievances within 30 days of receipt.</p>
           </div>
           <div>
             <h2 className="text-base font-black text-slate-900 mb-3">15. Contact</h2>
-            <p className="text-slate-500 text-sm leading-relaxed">For any privacy-related questions, contact us at <a href="mailto:privacy@repready.site" className="text-cyan-600 hover:underline">privacy@repready.site</a></p>
+            <p className="text-slate-500 text-sm leading-relaxed">For any privacy-related questions, contact us at <a href="mailto:privacy@repready.site" className="text-indigo-600 hover:underline">privacy@repready.site</a></p>
           </div>
         </div>
       </div>
       <div className="text-center pb-12">
-        <a href="/" className="text-sm text-cyan-600 hover:underline">← Back to RepReady</a>
+        <a href="/" className="text-sm text-indigo-600 hover:underline">← Back to RepReady</a>
       </div>
     </div>
   )

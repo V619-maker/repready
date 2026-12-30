@@ -226,7 +226,7 @@ export default function PageClient() {
     <div style={{ minHeight: '100vh', background: '#0a0a0f', color: '#e0e0e0', fontFamily: "'Inter', system-ui, sans-serif" }}>
       {/* Nav */}
       <div style={{ padding: '18px 32px 0', display: 'flex', alignItems: 'center', gap: 18, flexWrap: 'wrap', borderBottom: '1px solid rgba(255,255,255,0.06)', paddingBottom: 14 }}>
-        <span style={{ fontWeight: 700, fontSize: 18, color: '#00c8e0', letterSpacing: '-0.02em' }}>RepReady</span>
+        <span style={{ fontWeight: 700, fontSize: 18, color: '#5e6ad2', letterSpacing: '-0.02em' }}>RepReady</span>
         <span style={{ color: '#ffd700', fontWeight: 700, fontSize: 13, letterSpacing: '0.12em', borderLeft: '1px solid rgba(255,255,255,0.1)', paddingLeft: 14 }}>ADMIN</span>
         <div style={{ display: 'flex', gap: 14, marginLeft: 'auto' }}>
           {NAV_LINKS.map(l => (
@@ -240,8 +240,8 @@ export default function PageClient() {
         {TABS.map(t => (
           <button key={t} onClick={() => { setTab(t); setError(''); setSuccess('') }}
             style={{
-              padding: '10px 22px', background: 'none', border: 'none', borderBottom: tab === t ? '2px solid #00c8e0' : '2px solid transparent',
-              color: tab === t ? '#00c8e0' : 'rgba(255,255,255,0.5)', cursor: 'pointer', fontSize: 13, fontWeight: 600, letterSpacing: '0.05em',
+              padding: '10px 22px', background: 'none', border: 'none', borderBottom: tab === t ? '2px solid #5e6ad2' : '2px solid transparent',
+              color: tab === t ? '#5e6ad2' : 'rgba(255,255,255,0.5)', cursor: 'pointer', fontSize: 13, fontWeight: 600, letterSpacing: '0.05em',
               transition: 'color 0.15s'
             }}>
             {TAB_LABELS[t]}
@@ -334,8 +334,8 @@ export default function PageClient() {
                         <td style={tdStyle}>
                           <span style={{
                             padding: '3px 10px', borderRadius: 12, fontSize: 11, fontWeight: 600,
-                            background: r.role === 'manager' ? 'rgba(255,215,0,0.15)' : 'rgba(0,200,224,0.12)',
-                            color: r.role === 'manager' ? '#ffd700' : '#00c8e0',
+                            background: r.role === 'manager' ? 'rgba(255,215,0,0.15)' : 'rgba(94,106,210,0.12)',
+                            color: r.role === 'manager' ? '#ffd700' : '#5e6ad2',
                           }}>
                             {r.role || 'unknown'}
                           </span>
@@ -388,10 +388,10 @@ export default function PageClient() {
                 <option value={365}>Last year</option>
               </select>
               <div style={{ display: 'flex', gap: 8, marginLeft: 'auto' }}>
-                <button onClick={() => exportAuditLogs('csv')} disabled={exporting} style={{ ...smallBtnStyle, color: '#00c8e0', borderColor: 'rgba(0,200,224,0.3)' }}>
+                <button onClick={() => exportAuditLogs('csv')} disabled={exporting} style={{ ...smallBtnStyle, color: '#5e6ad2', borderColor: 'rgba(94,106,210,0.3)' }}>
                   {exporting ? '…' : '↓ CSV'}
                 </button>
-                <button onClick={() => exportAuditLogs('json')} disabled={exporting} style={{ ...smallBtnStyle, color: '#00c8e0', borderColor: 'rgba(0,200,224,0.3)' }}>
+                <button onClick={() => exportAuditLogs('json')} disabled={exporting} style={{ ...smallBtnStyle, color: '#5e6ad2', borderColor: 'rgba(94,106,210,0.3)' }}>
                   {exporting ? '…' : '↓ JSON'}
                 </button>
               </div>
@@ -417,7 +417,7 @@ export default function PageClient() {
                         <tr key={log._id} style={{ borderBottom: '1px solid rgba(255,255,255,0.05)' }}>
                           <td style={tdStyle}>{new Date(log.createdAt).toLocaleString()}</td>
                           <td style={tdStyle}>
-                            <span style={{ padding: '2px 8px', borderRadius: 8, fontSize: 11, fontWeight: 600, background: 'rgba(0,200,224,0.12)', color: '#00c8e0' }}>
+                            <span style={{ padding: '2px 8px', borderRadius: 8, fontSize: 11, fontWeight: 600, background: 'rgba(94,106,210,0.12)', color: '#5e6ad2' }}>
                               {log.action}
                             </span>
                           </td>
@@ -448,7 +448,7 @@ export default function PageClient() {
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 16, margin: '0 0 20px' }}>
               <h2 style={{ fontSize: 20, fontWeight: 700, color: '#fff', margin: 0 }}>Integration Health</h2>
-              <button onClick={fetchIntegrationHealth} disabled={integrationLoading} style={{ ...smallBtnStyle, color: '#00c8e0', borderColor: 'rgba(0,200,224,0.3)' }}>
+              <button onClick={fetchIntegrationHealth} disabled={integrationLoading} style={{ ...smallBtnStyle, color: '#5e6ad2', borderColor: 'rgba(94,106,210,0.3)' }}>
                 {integrationLoading ? 'Checking…' : '↻ Refresh'}
               </button>
             </div>
@@ -562,7 +562,7 @@ function formatDetails(details) {
 
 const labelStyle = { display: 'block', fontSize: 12, fontWeight: 600, color: 'rgba(255,255,255,0.5)', marginBottom: 6, letterSpacing: '0.04em' }
 const inputStyle = { width: '100%', padding: '10px 14px', background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 8, color: '#fff', fontSize: 14, outline: 'none', boxSizing: 'border-box' }
-const btnStyle = { padding: '12px 28px', background: 'linear-gradient(135deg, #00c8e0 0%, #0090a0 100%)', color: '#fff', border: 'none', borderRadius: 8, fontSize: 14, fontWeight: 600, cursor: 'pointer', letterSpacing: '0.02em' }
+const btnStyle = { padding: '12px 28px', background: 'linear-gradient(135deg, #5e6ad2 0%, #0090a0 100%)', color: '#fff', border: 'none', borderRadius: 8, fontSize: 14, fontWeight: 600, cursor: 'pointer', letterSpacing: '0.02em' }
 const smallBtnStyle = { padding: '4px 12px', background: 'none', border: '1px solid rgba(255,255,255,0.15)', borderRadius: 6, color: 'rgba(255,255,255,0.6)', cursor: 'pointer', fontSize: 12 }
 const thStyle = { textAlign: 'left', padding: '10px 14px', fontSize: 11, fontWeight: 600, color: 'rgba(255,255,255,0.4)', letterSpacing: '0.08em', textTransform: 'uppercase' }
 const tdStyle = { padding: '10px 14px', fontSize: 13, color: 'rgba(255,255,255,0.75)' }

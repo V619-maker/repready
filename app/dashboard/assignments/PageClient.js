@@ -127,14 +127,14 @@ export default function AssignmentRulesPage() {
     title: { fontSize: 28, fontWeight: 700, color: '#fff', margin: 0, letterSpacing: '-0.02em' },
     subtitle: { fontSize: 13, color: 'rgba(255,255,255,0.5)', margin: 0 },
     card: { background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.08)', borderRadius: 12, padding: 20, marginBottom: 16 },
-    btn: { background: '#00c8e0', color: '#0a0a0f', border: 'none', borderRadius: 8, padding: '10px 20px', cursor: 'pointer', fontWeight: 600, fontSize: 13 },
+    btn: { background: '#5e6ad2', color: '#0a0a0f', border: 'none', borderRadius: 8, padding: '10px 20px', cursor: 'pointer', fontWeight: 600, fontSize: 13 },
     btnDanger: { background: 'transparent', color: '#e84545', border: '1px solid rgba(232,69,69,0.3)', borderRadius: 8, padding: '6px 14px', cursor: 'pointer', fontSize: 12 },
-    btnGhost: { background: 'transparent', color: '#00c8e0', border: '1px solid rgba(0,200,224,0.3)', borderRadius: 8, padding: '6px 14px', cursor: 'pointer', fontSize: 12 },
+    btnGhost: { background: 'transparent', color: '#5e6ad2', border: '1px solid rgba(94,106,210,0.3)', borderRadius: 8, padding: '6px 14px', cursor: 'pointer', fontSize: 12 },
     input: { background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.12)', borderRadius: 8, padding: '8px 12px', color: '#fff', fontSize: 13, width: '100%' },
     select: { background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.12)', borderRadius: 8, padding: '8px 12px', color: '#fff', fontSize: 13, width: '100%' },
     label: { fontSize: 12, color: 'rgba(255,255,255,0.5)', marginBottom: 4, display: 'block' },
     badge: (enabled) => ({ fontSize: 11, padding: '3px 10px', borderRadius: 20, background: enabled ? 'rgba(74,222,128,0.15)' : 'rgba(255,255,255,0.08)', color: enabled ? '#4ade80' : 'rgba(255,255,255,0.4)' }),
-    evalCard: { background: 'rgba(0,200,224,0.08)', border: '1px solid rgba(0,200,224,0.2)', borderRadius: 12, padding: 20, marginBottom: 24 },
+    evalCard: { background: 'rgba(94,106,210,0.08)', border: '1px solid rgba(94,106,210,0.2)', borderRadius: 12, padding: 20, marginBottom: 24 },
   }
 
   return (
@@ -147,7 +147,7 @@ export default function AssignmentRulesPage() {
           <Link href="/dashboard/coaching" style={{ fontSize: 11, color: '#ffd700', textDecoration: 'none', letterSpacing: '0.1em' }}>COACHING →</Link>
           <Link href="/dashboard/benchmarks" style={{ fontSize: 11, color: '#ffd700', textDecoration: 'none', letterSpacing: '0.1em' }}>BENCHMARKS →</Link>
           <Link href="/dashboard/correlation" style={{ fontSize: 11, color: '#ffd700', textDecoration: 'none', letterSpacing: '0.1em' }}>CORRELATION →</Link>
-          <span style={{ fontSize: 11, color: '#00c8e0', letterSpacing: '0.1em', fontWeight: 700 }}>AUTO ASSIGNMENTS</span>
+          <span style={{ fontSize: 11, color: '#5e6ad2', letterSpacing: '0.1em', fontWeight: 700 }}>AUTO ASSIGNMENTS</span>
           <Link href="/dashboard/lms" style={{ fontSize: 11, color: '#ffd700', textDecoration: 'none', letterSpacing: '0.1em' }}>LMS →</Link>
           {role === 'manager' && <Link href="/dashboard/admin" style={{ fontSize: 11, color: '#e84545', textDecoration: 'none', letterSpacing: '0.1em', fontWeight: 700 }}>ADMIN →</Link>}
         </div>
@@ -171,7 +171,7 @@ export default function AssignmentRulesPage() {
         {/* Evaluation result */}
         {evalResult && (
           <div style={s.evalCard}>
-            <div style={{ fontSize: 15, fontWeight: 600, color: '#00c8e0', marginBottom: 8 }}>
+            <div style={{ fontSize: 15, fontWeight: 600, color: '#5e6ad2', marginBottom: 8 }}>
               Evaluation Complete — {evalResult.created} assignment{evalResult.created !== 1 ? 's' : ''} created from {evalResult.evaluated} rule{evalResult.evaluated !== 1 ? 's' : ''}
             </div>
             {evalResult.details?.length > 0 && (
@@ -188,8 +188,8 @@ export default function AssignmentRulesPage() {
 
         {/* Create Rule Form */}
         {showCreate && (
-          <form onSubmit={handleCreate} style={{ ...s.card, border: '1px solid rgba(0,200,224,0.3)' }}>
-            <div style={{ fontSize: 15, fontWeight: 600, color: '#00c8e0', marginBottom: 16 }}>Create New Rule</div>
+          <form onSubmit={handleCreate} style={{ ...s.card, border: '1px solid rgba(94,106,210,0.3)' }}>
+            <div style={{ fontSize: 15, fontWeight: 600, color: '#5e6ad2', marginBottom: 16 }}>Create New Rule</div>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
               <div>
                 <label style={s.label}>Rule Name</label>
@@ -266,7 +266,7 @@ export default function AssignmentRulesPage() {
                       {' '}at <strong style={{ color: '#e84545' }}>{rule.triggerThreshold}{rule.triggerType === 'inactivity' ? ' days' : ' pts'}</strong>
                     </div>
                     <div style={{ fontSize: 12, color: 'rgba(255,255,255,0.4)' }}>
-                      Assigns practice with <strong style={{ color: '#00c8e0' }}>{personaLabel(rule.assignmentPersona)}</strong>
+                      Assigns practice with <strong style={{ color: '#5e6ad2' }}>{personaLabel(rule.assignmentPersona)}</strong>
                       {rule.assignmentFocus && <> — focus: {rule.assignmentFocus}</>}
                       {' | '}Due in {rule.dueDaysFromNow}d
                       {' | '}<span style={{ color: '#4ade80' }}>{rule.autoAssignmentsCreated}</span> auto-assigned so far

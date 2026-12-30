@@ -13,7 +13,7 @@ const PERSONA_LABELS = {
 const STAGES = ['Not Qualified', 'Getting Started', 'Developing', 'Qualified', 'Elite']
 
 function scoreColor(score) {
-  if (score >= 70) return '#22D3EE'
+  if (score >= 70) return '#818cf8'
   if (score >= 40) return '#F5A623'
   return '#E63946'
 }
@@ -148,7 +148,7 @@ export default function MyStatsPage() {
   if (!isLoaded || (isLoaded && user && sessions === null && !error)) {
     return (
       <div className="min-h-screen bg-black flex items-center justify-center">
-        <p className="text-[#22D3EE] text-xs uppercase tracking-[0.3em]">Loading telemetry...</p>
+        <p className="text-[#818cf8] text-xs uppercase tracking-[0.3em]">Loading telemetry...</p>
       </div>
     )
   }
@@ -170,16 +170,16 @@ export default function MyStatsPage() {
         <header className="mb-16 flex items-start justify-between">
           <div>
             <h1 className="text-5xl font-bold text-white uppercase italic tracking-tighter">My Stats</h1>
-            <p className="text-[#22D3EE] text-[10px] uppercase tracking-[0.4em] mt-2">Performance Telemetry</p>
+            <p className="text-[#818cf8] text-[10px] uppercase tracking-[0.4em] mt-2">Performance Telemetry</p>
           </div>
           <div className="flex items-center gap-6">
-            <Link href="/dashboard" className="text-[10px] text-zinc-500 hover:text-[#22D3EE] uppercase tracking-widest transition-colors mt-2">
+            <Link href="/dashboard" className="text-[10px] text-zinc-500 hover:text-[#818cf8] uppercase tracking-widest transition-colors mt-2">
               Dashboard →
             </Link>
-            <Link href="/real-calls" className="text-[10px] text-zinc-500 hover:text-[#22D3EE] uppercase tracking-widest transition-colors mt-2">
+            <Link href="/real-calls" className="text-[10px] text-zinc-500 hover:text-[#818cf8] uppercase tracking-widest transition-colors mt-2">
               Real Calls →
             </Link>
-            <Link href="/deck" className="text-[10px] text-zinc-500 hover:text-[#22D3EE] uppercase tracking-widest transition-colors mt-2">
+            <Link href="/deck" className="text-[10px] text-zinc-500 hover:text-[#818cf8] uppercase tracking-widest transition-colors mt-2">
               ← Back to Deck
             </Link>
           </div>
@@ -205,19 +205,19 @@ export default function MyStatsPage() {
                         <div
                           className="w-3 h-3 rounded-full transition-all"
                           style={{
-                            background: i <= stageIndex ? '#22D3EE' : 'transparent',
-                            border: `1px solid ${i <= stageIndex ? '#22D3EE' : 'rgba(255,255,255,0.15)'}`,
+                            background: i <= stageIndex ? '#818cf8' : 'transparent',
+                            border: `1px solid ${i <= stageIndex ? '#818cf8' : 'rgba(255,255,255,0.15)'}`,
                           }}
                         />
                         <span
                           className="text-[9px] uppercase tracking-widest whitespace-nowrap"
-                          style={{ color: i === stageIndex ? '#22D3EE' : i < stageIndex ? '#fff' : 'rgba(255,255,255,0.3)' }}
+                          style={{ color: i === stageIndex ? '#818cf8' : i < stageIndex ? '#fff' : 'rgba(255,255,255,0.3)' }}
                         >
                           {stage}
                         </span>
                       </div>
                       {i < STAGES.length - 1 && (
-                        <div className="flex-1 h-px mx-2" style={{ background: i < stageIndex ? '#22D3EE' : 'rgba(255,255,255,0.1)' }} />
+                        <div className="flex-1 h-px mx-2" style={{ background: i < stageIndex ? '#818cf8' : 'rgba(255,255,255,0.1)' }} />
                       )}
                     </div>
                   ))}
@@ -239,7 +239,7 @@ export default function MyStatsPage() {
               </div>
               <div className="border border-white/5 bg-[#0a0a0a] p-6">
                 <h3 className="text-zinc-500 text-[10px] font-bold uppercase tracking-[0.2em] mb-4">Weekly Streak</h3>
-                <p className="text-lg font-bold" style={{ color: stats.streakWeeks > 0 ? '#22D3EE' : undefined }}>
+                <p className="text-lg font-bold" style={{ color: stats.streakWeeks > 0 ? '#818cf8' : undefined }}>
                   {stats.streakWeeks > 0 ? `🔥 ${stats.streakWeeks} week streak` : 'No active streak'}
                 </p>
               </div>
@@ -301,7 +301,7 @@ export default function MyStatsPage() {
                     <div key={persona} className="border border-white/5 p-5 flex items-center justify-between">
                       <div>
                         <p className="text-sm font-bold text-white uppercase tracking-tight">{label.name}</p>
-                        {label.title && <p className="text-[9px] text-[#22D3EE] uppercase tracking-widest mt-0.5">{label.title}</p>}
+                        {label.title && <p className="text-[9px] text-[#818cf8] uppercase tracking-widest mt-0.5">{label.title}</p>}
                         <p className="text-[9px] text-zinc-600 uppercase tracking-widest mt-3">{data.count} session{data.count !== 1 ? 's' : ''} completed</p>
                       </div>
                       <div className="text-right">
