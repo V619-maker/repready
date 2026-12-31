@@ -4,8 +4,8 @@ import { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 
 /*
- * Landing page, "future" direction (Nov 2026).
- * Dark ground, one saffron accent. Scroll behaviour:
+ * Landing page, "future" direction (Dec 2026).
+ * Light canvas, indigo accent. Scroll behaviour:
  *   - thin progress line under the nav
  *   - headline rises word by word on load
  *   - a living conversation map in the hero
@@ -21,17 +21,17 @@ const FONT_DISPLAY = "'Sora', system-ui, sans-serif";
 const FONT_BODY = "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif";
 const FONT_MONO = "'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
 
-const BG = '#080B14';
-const PANEL = '#0D1220';
-const LINE = '#1E2540';
-const LINE_STRONG = '#2A3150';
-const TEXT = '#E8EAF2';
-const MUTED = '#A7ADC2';
-const DIM = '#7D84A0';
-const ACCENT = '#FFB454';
-const ROSE = '#F59E8B';
-const CYAN = '#7FD7E8';
-const INDIGO = '#6E7BC8';
+const BG = '#ffffff';
+const PANEL = '#f5f5f5';
+const LINE = '#e7e5e4';
+const LINE_STRONG = '#d6d3d1';
+const TEXT = '#0c0a09';
+const MUTED = '#4e4e4e';
+const DIM = '#78716c';
+const ACCENT = '#5e6ad2';
+const ROSE = '#e879a0';
+const CYAN = '#818cf8';
+const INDIGO = '#5e6ad2';
 
 const BOOK_DEMO_URL = 'https://cal.com/vrushal-kitke-lg9txr/30min';
 
@@ -202,7 +202,7 @@ export default function Home() {
       ` }} />
 
       {/* Nav + scroll progress */}
-      <nav style={{ position: 'fixed', top: 0, left: 0, right: 0, height: 68, background: 'rgba(8,11,20,0.82)', backdropFilter: 'blur(14px)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 32px', zIndex: 200 }}>
+      <nav style={{ position: 'fixed', top: 0, left: 0, right: 0, height: 68, background: 'rgba(255,255,255,0.82)', backdropFilter: 'blur(14px)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 32px', zIndex: 200 }}>
         <Link href="/" style={{ display: 'flex', alignItems: 'center', gap: 12, textDecoration: 'none', fontFamily: FONT_DISPLAY, fontSize: 20, fontWeight: 600, letterSpacing: '-0.02em', color: TEXT }}>
           <span style={{ width: 10, height: 10, borderRadius: '50%', background: ACCENT, display: 'inline-block' }} />
           RepReady
@@ -223,7 +223,7 @@ export default function Home() {
 
       {/* Hero */}
       <header style={{ position: 'relative', padding: '170px 24px 40px', textAlign: 'center', overflow: 'hidden' }}>
-        <div ref={glowRef} aria-hidden="true" style={{ position: 'absolute', top: 40, left: '50%', width: 640, height: 640, marginLeft: -320, borderRadius: '50%', border: `1px solid ${LINE}`, boxShadow: `inset 0 0 0 80px rgba(255,180,84,0.015), inset 0 0 0 81px ${LINE}, inset 0 0 0 200px rgba(255,180,84,0.01), inset 0 0 0 201px ${LINE}`, pointerEvents: 'none' }} />
+        <div ref={glowRef} aria-hidden="true" style={{ position: 'absolute', top: 40, left: '50%', width: 640, height: 640, marginLeft: -320, borderRadius: '50%', border: `1px solid ${LINE}`, boxShadow: `inset 0 0 0 80px rgba(94,106,210,0.04), inset 0 0 0 81px ${LINE}, inset 0 0 0 200px rgba(94,106,210,0.025), inset 0 0 0 201px ${LINE}`, pointerEvents: 'none' }} />
         <div style={{ position: 'relative', maxWidth: 1180, margin: '0 auto' }}>
           <div className="fx-fade" style={{ display: 'inline-flex', alignItems: 'center', gap: 10, border: `1px solid ${LINE_STRONG}`, borderRadius: 999, padding: '8px 18px', fontFamily: FONT_MONO, fontSize: 13, color: MUTED, marginBottom: 36 }}>
             <span style={{ width: 8, height: 8, borderRadius: '50%', background: ACCENT, display: 'inline-block' }} />
@@ -240,7 +240,7 @@ export default function Home() {
             India&apos;s sales teams are adopting AI early. RepReady gives every rep a place to have the hard conversation out loud before the real buyer is on the line, and shows managers exactly where each one stands.
           </p>
           <div className="fx-fade" style={{ animationDelay: '1100ms', display: 'flex', flexWrap: 'wrap', gap: 16, justifyContent: 'center' }}>
-            <a href={BOOK_DEMO_URL} target="_blank" rel="noopener noreferrer" className="fx-btn" style={{ background: ACCENT, color: BG, padding: '18px 34px', fontWeight: 700, fontSize: 16, borderRadius: 999, textDecoration: 'none' }}>Book a 30-minute demo</a>
+            <a href={BOOK_DEMO_URL} target="_blank" rel="noopener noreferrer" className="fx-btn" style={{ background: ACCENT, color: '#ffffff', padding: '18px 34px', fontWeight: 700, fontSize: 16, borderRadius: 999, textDecoration: 'none' }}>Book a 30-minute demo</a>
             <Link href="/sign-in" className="fx-btn" style={{ border: `1px solid ${LINE_STRONG}`, padding: '18px 34px', fontWeight: 600, fontSize: 16, borderRadius: 999, textDecoration: 'none', color: TEXT }}>Try it yourself free</Link>
           </div>
         </div>
@@ -412,7 +412,7 @@ export default function Home() {
           <div className="fx-g2" style={{ gap: 20 }}>
             {plans.map((plan, i) => (
               <div key={plan.name} className="fx-reveal fx-card" style={{ '--d': `${i * 110}ms`, position: 'relative', border: `1px solid ${plan.badge ? ACCENT : LINE_STRONG}`, borderRadius: 16, padding: 32, background: BG }}>
-                {plan.badge && <div style={{ position: 'absolute', top: -12, left: 28, background: ACCENT, color: BG, fontSize: 11, fontWeight: 700, letterSpacing: '0.1em', padding: '4px 12px', borderRadius: 999 }}>{plan.badge}</div>}
+                {plan.badge && <div style={{ position: 'absolute', top: -12, left: 28, background: ACCENT, color: '#ffffff', fontSize: 11, fontWeight: 700, letterSpacing: '0.1em', padding: '4px 12px', borderRadius: 999 }}>{plan.badge}</div>}
                 <h3 style={{ fontFamily: FONT_DISPLAY, fontSize: 20, fontWeight: 600, margin: '0 0 12px' }}>{plan.name}</h3>
                 <div style={{ marginBottom: 20 }}>
                   {plan.price === null ? (
@@ -441,7 +441,7 @@ export default function Home() {
         </h2>
         <p className="fx-reveal" style={{ '--d': '100ms', fontSize: 20, color: MUTED, margin: '0 auto 40px', maxWidth: 600 }}>Book 30 minutes. We run your team through a live session on your own product.</p>
         <div className="fx-reveal" style={{ '--d': '200ms', display: 'flex', flexWrap: 'wrap', gap: 16, justifyContent: 'center' }}>
-          <a href={BOOK_DEMO_URL} target="_blank" rel="noopener noreferrer" className="fx-btn" style={{ background: ACCENT, color: BG, padding: '20px 40px', fontWeight: 700, fontSize: 17, borderRadius: 999, textDecoration: 'none' }}>Book a demo</a>
+          <a href={BOOK_DEMO_URL} target="_blank" rel="noopener noreferrer" className="fx-btn" style={{ background: ACCENT, color: '#ffffff', padding: '20px 40px', fontWeight: 700, fontSize: 17, borderRadius: 999, textDecoration: 'none' }}>Book a demo</a>
           <Link href="/sign-in" className="fx-btn" style={{ border: `1px solid ${LINE_STRONG}`, padding: '20px 36px', fontWeight: 600, fontSize: 17, borderRadius: 999, textDecoration: 'none', color: TEXT }}>Try it yourself free</Link>
         </div>
       </section>
