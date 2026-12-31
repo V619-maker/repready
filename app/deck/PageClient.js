@@ -683,22 +683,22 @@ let boardroomScoreResultId = null;
 
   return (
     <div className="w-full min-h-screen bg-[#050505] text-zinc-300 font-mono p-10 relative">
-      <div className="absolute inset-0 opacity-5 pointer-events-none" style={{ backgroundImage: 'linear-gradient(#22D3EE 1px, transparent 1px), linear-gradient(90deg, #22D3EE 1px, transparent 1px)', backgroundSize: '40px 40px' }}></div>
+      <div className="absolute inset-0 opacity-5 pointer-events-none" style={{ backgroundImage: 'linear-gradient(#818cf8 1px, transparent 1px), linear-gradient(90deg, #818cf8 1px, transparent 1px)', backgroundSize: '40px 40px' }}></div>
 
       <div className="max-w-5xl mx-auto relative z-10">
         <header className="mb-16 flex items-start justify-between">
           <div>
             <h1 className="text-5xl font-bold text-white uppercase italic tracking-tighter">SCENARIO DECK</h1>
-            <p className="text-[#22D3EE] text-[10px] uppercase tracking-[0.4em] mt-2">Telemetry Active // Select Target</p>
+            <p className="text-[#818cf8] text-[10px] uppercase tracking-[0.4em] mt-2">Telemetry Active // Select Target</p>
           </div>
           <div className="flex items-center gap-6">
-            <Link href="/dashboard" className="text-[10px] text-zinc-500 hover:text-[#22D3EE] uppercase tracking-widest transition-colors mt-2">
+            <Link href="/dashboard" className="text-[10px] text-zinc-500 hover:text-[#818cf8] uppercase tracking-widest transition-colors mt-2">
               Dashboard →
             </Link>
-            <Link href="/my-stats" className="text-[10px] text-zinc-500 hover:text-[#22D3EE] uppercase tracking-widest transition-colors mt-2">
+            <Link href="/my-stats" className="text-[10px] text-zinc-500 hover:text-[#818cf8] uppercase tracking-widest transition-colors mt-2">
               My Stats →
             </Link>
-            <Link href="/real-calls" className="text-[10px] text-zinc-500 hover:text-[#22D3EE] uppercase tracking-widest transition-colors mt-2">
+            <Link href="/real-calls" className="text-[10px] text-zinc-500 hover:text-[#818cf8] uppercase tracking-widest transition-colors mt-2">
               Real Calls →
             </Link>
           </div>
@@ -740,8 +740,8 @@ let boardroomScoreResultId = null;
         )}
 
         {CUSTOM_ID && scenarios.length > 0 && (
-          <div className="border border-[#22D3EE]/30 bg-[#22D3EE]/5 p-6 mb-8">
-            <p className="text-[#22D3EE] text-[10px] uppercase tracking-[0.3em] mb-4">Your company&apos;s buyers</p>
+          <div className="border border-[#818cf8]/30 bg-[#818cf8]/5 p-6 mb-8">
+            <p className="text-[#818cf8] text-[10px] uppercase tracking-[0.3em] mb-4">Your company&apos;s buyers</p>
             <div className="space-y-3">
               {scenarios.map(sc => (
                 <div key={sc.id} className="flex flex-wrap items-center justify-between gap-3 border border-white/10 px-4 py-3">
@@ -751,7 +751,7 @@ let boardroomScoreResultId = null;
                   </div>
                   <button
                     onClick={() => { setSelectedScenarioId(sc.id); handleSelectPersona(CUSTOM_ID); }}
-                    className="px-4 py-2 border border-[#22D3EE]/50 text-[#22D3EE] text-[10px] font-bold uppercase tracking-[0.2em] hover:bg-[#22D3EE]/10 transition-all"
+                    className="px-4 py-2 border border-[#818cf8]/50 text-[#818cf8] text-[10px] font-bold uppercase tracking-[0.2em] hover:bg-[#818cf8]/10 transition-all"
                   >
                     Start
                   </button>
@@ -763,10 +763,10 @@ let boardroomScoreResultId = null;
 
         {/* Auto-assignment: Recommended Next banner (Sprint 125) */}
         {recommendation && !activeAgent && (
-          <div className="border border-[#22D3EE]/40 bg-[#22D3EE]/5 p-6 mb-8">
+          <div className="border border-[#818cf8]/40 bg-[#818cf8]/5 p-6 mb-8">
             <div className="flex flex-wrap items-center justify-between gap-4">
               <div>
-                <p className="text-[#22D3EE] text-[10px] uppercase tracking-[0.3em] mb-2">Recommended next</p>
+                <p className="text-[#818cf8] text-[10px] uppercase tracking-[0.3em] mb-2">Recommended next</p>
                 <p className="text-white text-lg font-bold uppercase tracking-tight">
                   {recommendation.persona === 'richard' && 'Richard Vance'}
                   {recommendation.persona === 'sandra' && 'Sandra Chen'}
@@ -774,13 +774,13 @@ let boardroomScoreResultId = null;
                   {recommendation.persona === 'rakesh' && 'Rakesh Narayan'}
                 </p>
                 <p className="text-zinc-400 text-xs mt-1">
-                  Your <span className="text-[#22D3EE]">{recommendation.weakestDimension.replace(/([A-Z])/g, ' $1').trim()}</span> is
+                  Your <span className="text-[#818cf8]">{recommendation.weakestDimension.replace(/([A-Z])/g, ' $1').trim()}</span> is
                   weakest at <span className="text-white font-bold">{Math.round(recommendation.weakestScore)}/100</span> — practice here to improve it.
                 </p>
               </div>
               <button
                 onClick={() => handleSelectPersona(agentForPersona(recommendation.persona))}
-                className="px-6 py-3 bg-[#22D3EE] text-black text-[10px] font-bold uppercase tracking-[0.3em] hover:bg-[#22D3EE]/80 transition-all"
+                className="px-6 py-3 bg-[#818cf8] text-black text-[10px] font-bold uppercase tracking-[0.3em] hover:bg-[#818cf8]/80 transition-all"
               >
                 Start →
               </button>
@@ -790,14 +790,14 @@ let boardroomScoreResultId = null;
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
           {/* Richard Card */}
-          <div className="border border-white/5 bg-[#0a0a0a] hover:border-[#22D3EE]/40 transition-all flex flex-col group">
+          <div className="border border-white/5 bg-[#0a0a0a] hover:border-[#818cf8]/40 transition-all flex flex-col group">
             <div className="p-8 flex gap-6 flex-1">
               <div className="w-24 h-32 shrink-0 border border-white/10 overflow-hidden">
                 <Image src="/Richard.png" alt="Richard Vance" width={96} height={128} className="w-full h-full object-cover grayscale group-hover:grayscale-0 transition-all duration-500" />
               </div>
               <div className="flex flex-col justify-center">
                 <h2 className="text-2xl font-bold text-white uppercase tracking-tight">Richard Vance</h2>
-                <p className="text-[#22D3EE] text-[10px] uppercase tracking-widest font-bold mt-1 mb-4">VP Procurement</p>
+                <p className="text-[#818cf8] text-[10px] uppercase tracking-widest font-bold mt-1 mb-4">VP Procurement</p>
                 <div className="mt-auto">
                   <p className="text-[9px] text-zinc-600 uppercase tracking-widest mb-1">Personal Best</p>
                   {bestScores[RICHARD_ID] ? (
@@ -814,14 +814,14 @@ let boardroomScoreResultId = null;
           </div>
 
           {/* Sandra Card */}
-          <div className="border border-white/5 bg-[#0a0a0a] hover:border-[#22D3EE]/40 transition-all flex flex-col group">
+          <div className="border border-white/5 bg-[#0a0a0a] hover:border-[#818cf8]/40 transition-all flex flex-col group">
             <div className="p-8 flex gap-6 flex-1">
               <div className="w-24 h-32 shrink-0 border border-white/10 overflow-hidden">
                 <Image src="/Sandra.png" alt="Sandra Chen" width={96} height={128} className="w-full h-full object-cover grayscale group-hover:grayscale-0 transition-all duration-500" />
               </div>
               <div className="flex flex-col justify-center">
                 <h2 className="text-2xl font-bold text-white uppercase tracking-tight">Sandra Chen</h2>
-                <p className="text-[#22D3EE] text-[10px] uppercase tracking-widest font-bold mt-1 mb-4">Head of IT</p>
+                <p className="text-[#818cf8] text-[10px] uppercase tracking-widest font-bold mt-1 mb-4">Head of IT</p>
                 <div className="mt-auto">
                   <p className="text-[9px] text-zinc-600 uppercase tracking-widest mb-1">Personal Best</p>
                   {bestScores[SANDRA_ID] ? (
@@ -840,7 +840,7 @@ let boardroomScoreResultId = null;
           {/* Priya Card — NEW persona. Photo asset (/Priya.png) doesn't exist yet;
               falls back to initials if it 404s so the card never shows a broken
               image icon. Role/title is a placeholder pending real persona details. */}
-          <div className="border border-white/5 bg-[#0a0a0a] hover:border-[#22D3EE]/40 transition-all flex flex-col group">
+          <div className="border border-white/5 bg-[#0a0a0a] hover:border-[#818cf8]/40 transition-all flex flex-col group">
             <div className="p-8 flex gap-6 flex-1">
               <div className="w-24 h-32 shrink-0 border border-white/10 overflow-hidden flex items-center justify-center bg-white/5">
                 <img
@@ -853,7 +853,7 @@ let boardroomScoreResultId = null;
               </div>
               <div className="flex flex-col justify-center">
                 <h2 className="text-2xl font-bold text-white uppercase tracking-tight">Priya Malhotra</h2>
-                <p className="text-[#22D3EE] text-[10px] uppercase tracking-widest font-bold mt-1 mb-4">Role — TBD</p>
+                <p className="text-[#818cf8] text-[10px] uppercase tracking-widest font-bold mt-1 mb-4">Role — TBD</p>
                 <div className="mt-auto">
                   <p className="text-[9px] text-zinc-600 uppercase tracking-widest mb-1">Personal Best</p>
                   {bestScores[PRIYA_ID] ? (
@@ -870,7 +870,7 @@ let boardroomScoreResultId = null;
           </div>
 
           {/* Rakesh Card — NEW persona. Same placeholder caveats as Priya's card above. */}
-          <div className="border border-white/5 bg-[#0a0a0a] hover:border-[#22D3EE]/40 transition-all flex flex-col group">
+          <div className="border border-white/5 bg-[#0a0a0a] hover:border-[#818cf8]/40 transition-all flex flex-col group">
             <div className="p-8 flex gap-6 flex-1">
               <div className="w-24 h-32 shrink-0 border border-white/10 overflow-hidden flex items-center justify-center bg-white/5">
                 <img
@@ -883,7 +883,7 @@ let boardroomScoreResultId = null;
               </div>
               <div className="flex flex-col justify-center">
                 <h2 className="text-2xl font-bold text-white uppercase tracking-tight">Rakesh Iyer</h2>
-                <p className="text-[#22D3EE] text-[10px] uppercase tracking-widest font-bold mt-1 mb-4">Role — TBD</p>
+                <p className="text-[#818cf8] text-[10px] uppercase tracking-widest font-bold mt-1 mb-4">Role — TBD</p>
                 <div className="mt-auto">
                   <p className="text-[9px] text-zinc-600 uppercase tracking-widest mb-1">Personal Best</p>
                   {bestScores[RAKESH_ID] ? (
@@ -902,7 +902,7 @@ let boardroomScoreResultId = null;
       </div>
 
       {activeAgent && (
-        <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 md:p-10 backdrop-blur-xl bg-black/95 font-mono text-cyan-400">
+        <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 md:p-10 backdrop-blur-xl bg-black/95 font-mono text-indigo-400">
 
           {creditsDepleted && (
             <div className="absolute inset-0 bg-[#050505]/95 backdrop-blur-md z-50 flex flex-col items-center justify-center p-10 border border-red-500/30">
@@ -926,10 +926,10 @@ let boardroomScoreResultId = null;
             </div>
           )}
 
-          <div className="w-full max-w-5xl h-[85vh] border border-cyan-500/30 bg-[#020202] flex flex-col shadow-[0_0_50px_rgba(34,211,238,0.1)] relative overflow-hidden">
-            <div className="flex justify-between items-center p-4 border-b border-cyan-500/30 bg-cyan-950/20">
+          <div className="w-full max-w-5xl h-[85vh] border border-indigo-500/30 bg-[#020202] flex flex-col shadow-[0_0_50px_rgba(129,140,248,0.1)] relative overflow-hidden">
+            <div className="flex justify-between items-center p-4 border-b border-indigo-500/30 bg-indigo-950/20">
               <div className="flex items-center gap-3">
-                <div className={`w-3 h-3 rounded-full ${conversation.status === 'connected' ? 'bg-red-500 animate-pulse shadow-[0_0_10px_rgba(239,68,68,0.8)]' : 'bg-cyan-800'}`}></div>
+                <div className={`w-3 h-3 rounded-full ${conversation.status === 'connected' ? 'bg-red-500 animate-pulse shadow-[0_0_10px_rgba(239,68,68,0.8)]' : 'bg-indigo-800'}`}></div>
                 <span className="text-[11px] uppercase tracking-[0.2em] font-bold">
                   {conversation.status === 'connected' ? 'LIVE CALL // SECURE CONNECTION ESTABLISHED' : 'SYSTEM STANDBY // AWAITING LINK'}
                 </span>
@@ -938,24 +938,24 @@ let boardroomScoreResultId = null;
             </div>
 
             <div className="flex-1 flex flex-col lg:flex-row overflow-hidden">
-              <div className="w-full lg:w-[40%] border-b lg:border-b-0 lg:border-r border-cyan-500/30 p-8 flex flex-col bg-cyan-950/5 relative">
-                <div className="absolute top-6 right-6 text-cyan-400 font-bold tracking-widest text-sm drop-shadow-[0_0_5px_rgba(34,211,238,0.5)]">
+              <div className="w-full lg:w-[40%] border-b lg:border-b-0 lg:border-r border-indigo-500/30 p-8 flex flex-col bg-indigo-950/5 relative">
+                <div className="absolute top-6 right-6 text-indigo-400 font-bold tracking-widest text-sm drop-shadow-[0_0_5px_rgba(129,140,248,0.5)]">
                   {formatTime(timeLeft)}
                 </div>
 
                 <div className="flex-1 flex items-center justify-center min-h-[250px] relative mt-4">
-                  <div className="w-56 h-56 rounded-full border border-cyan-500/20 relative flex items-center justify-center">
-                    <div className="w-40 h-40 rounded-full border border-cyan-500/40 relative">
+                  <div className="w-56 h-56 rounded-full border border-indigo-500/20 relative flex items-center justify-center">
+                    <div className="w-40 h-40 rounded-full border border-indigo-500/40 relative">
                       {conversation.status === 'connected' && (
-                        <div className="absolute inset-0 rounded-full border-t-2 border-cyan-400 animate-[spin_4s_linear_infinite] opacity-60"></div>
+                        <div className="absolute inset-0 rounded-full border-t-2 border-indigo-400 animate-[spin_4s_linear_infinite] opacity-60"></div>
                       )}
                     </div>
-                    <div className="w-20 h-20 rounded-full border border-cyan-500/60 flex items-center justify-center">
-                      <div className={`w-3 h-3 rounded-full ${conversation.status === 'connected' ? 'bg-cyan-400 animate-ping' : 'bg-cyan-800'}`}></div>
+                    <div className="w-20 h-20 rounded-full border border-indigo-500/60 flex items-center justify-center">
+                      <div className={`w-3 h-3 rounded-full ${conversation.status === 'connected' ? 'bg-indigo-400 animate-ping' : 'bg-indigo-800'}`}></div>
                     </div>
                     <div className="absolute inset-0 flex items-center justify-center opacity-30 pointer-events-none">
-                      <div className="w-full h-[1px] bg-cyan-500"></div>
-                      <div className="h-full w-[1px] bg-cyan-500 absolute"></div>
+                      <div className="w-full h-[1px] bg-indigo-500"></div>
+                      <div className="h-full w-[1px] bg-indigo-500 absolute"></div>
                     </div>
                   </div>
                 </div>
@@ -964,7 +964,7 @@ let boardroomScoreResultId = null;
                   <p className="text-[10px] uppercase tracking-[0.2em] mb-3 opacity-60 font-bold">Voice Analysis</p>
                   <div className="flex gap-[3px] items-end h-8">
                     {[...Array(12)].map((_, i) => (
-                      <div key={i} className={`w-2 bg-cyan-400 ${conversation.isSpeaking ? 'animate-pulse' : 'opacity-30'}`} style={{ height: conversation.isSpeaking ? `${Math.max(20, Math.random() * 100)}%` : '20%', animationDelay: `${i * 0.1}s` }}></div>
+                      <div key={i} className={`w-2 bg-indigo-400 ${conversation.isSpeaking ? 'animate-pulse' : 'opacity-30'}`} style={{ height: conversation.isSpeaking ? `${Math.max(20, Math.random() * 100)}%` : '20%', animationDelay: `${i * 0.1}s` }}></div>
                     ))}
                   </div>
                 </div>
@@ -972,11 +972,11 @@ let boardroomScoreResultId = null;
                 <div>
                   <div className="flex justify-between items-end mb-2">
                     <p className="text-[10px] uppercase tracking-[0.2em] opacity-60 font-bold">Sentiment Analysis</p>
-                    <p className="text-[10px] uppercase tracking-widest text-cyan-400 font-bold">{currentHostilityPercent}% HOSTILE</p>
+                    <p className="text-[10px] uppercase tracking-widest text-indigo-400 font-bold">{currentHostilityPercent}% HOSTILE</p>
                   </div>
-                  <div className="w-full h-1.5 bg-cyan-950 border border-cyan-500/30 overflow-hidden">
+                  <div className="w-full h-1.5 bg-indigo-950 border border-indigo-500/30 overflow-hidden">
                     <div
-                      className="h-full bg-cyan-400 transition-all duration-1000"
+                      className="h-full bg-indigo-400 transition-all duration-1000"
                       style={{ width: `${currentHostilityPercent}%` }}
                     ></div>
                   </div>
@@ -987,30 +987,30 @@ let boardroomScoreResultId = null;
               <div className="flex-1 flex flex-col p-8 bg-[#020202]">
                 <div className="flex-1 overflow-y-auto font-mono text-xs md:text-sm space-y-5 mb-6 pr-4">
                   {liveTranscript.length === 0 && conversation.status !== 'connected' && !isVerifying && (
-                    <div className="text-cyan-600 opacity-60 uppercase tracking-widest">&gt; AWAITING COMMAND...</div>
+                    <div className="text-indigo-600 opacity-60 uppercase tracking-widest">&gt; AWAITING COMMAND...</div>
                   )}
                   {isVerifying && (
-                    <div className="text-cyan-400 animate-pulse uppercase tracking-widest">&gt; VERIFYING SECURITY CLEARANCE...</div>
+                    <div className="text-indigo-400 animate-pulse uppercase tracking-widest">&gt; VERIFYING SECURITY CLEARANCE...</div>
                   )}
                   {liveTranscript.map((msg, i) => (
-                    <div key={i} className={`leading-relaxed ${msg.speaker === 'System' ? 'text-cyan-600' : msg.speaker === 'Prospect' ? 'text-red-400' : 'text-cyan-400'}`}>
+                    <div key={i} className={`leading-relaxed ${msg.speaker === 'System' ? 'text-indigo-600' : msg.speaker === 'Prospect' ? 'text-red-400' : 'text-indigo-400'}`}>
                       <span className="font-bold opacity-80 uppercase tracking-widest">
                         [{msg.speaker === 'Prospect' ? (PERSONA_DISPLAY_NAME[activeAgent] || 'PROSPECT') : msg.speaker === 'Rep' ? 'YOU' : 'SYSTEM'}]
                       </span> {msg.text}
                     </div>
                   ))}
                   {conversation.status === 'connected' && !conversation.isSpeaking && (
-                    <div className="text-cyan-600 mt-6 leading-relaxed border-l-2 border-cyan-800/50 pl-4 text-xs">
+                    <div className="text-indigo-600 mt-6 leading-relaxed border-l-2 border-indigo-800/50 pl-4 text-xs">
                       <div className="opacity-60 uppercase tracking-widest animate-pulse">&gt; ANALYZING BEST RESPONSE...</div>
                     </div>
                   )}
                   {isAnalyzing && (
-                    <div className="text-cyan-400 animate-pulse mt-6 uppercase tracking-widest font-bold">
+                    <div className="text-indigo-400 animate-pulse mt-6 uppercase tracking-widest font-bold">
                       &gt; UPLOADING TELEMETRY LOGS TO COACH...
                     </div>
                   )}
                 </div>
-                <div className="border-t border-cyan-500/30 pt-4 flex justify-between items-center opacity-40">
+                <div className="border-t border-indigo-500/30 pt-4 flex justify-between items-center opacity-40">
                   <span className="text-[10px] tracking-widest">VOICE ACTIVE — SPEAK YOUR RESPONSE</span>
                   <span className="text-[10px] tracking-widest">ESC TO TERMINATE</span>
                 </div>
@@ -1018,8 +1018,8 @@ let boardroomScoreResultId = null;
             </div>
 
             {prepMeetingId && conversation.status !== 'connected' && (
-              <div className="px-6 py-3 border-t border-cyan-500/30 bg-cyan-950/30">
-                <div className="text-[10px] uppercase tracking-[0.2em] text-cyan-400 mb-1">
+              <div className="px-6 py-3 border-t border-indigo-500/30 bg-indigo-950/30">
+                <div className="text-[10px] uppercase tracking-[0.2em] text-indigo-400 mb-1">
                   &gt; PRE-MEETING PREP
                 </div>
                 <div className="text-sm text-zinc-200 font-medium">
@@ -1030,19 +1030,19 @@ let boardroomScoreResultId = null;
                     {new Date(prepMeetingTime).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}
                   </div>
                 )}
-                <p className="text-[11px] text-cyan-500/80 mt-2 normal-case tracking-normal">
+                <p className="text-[11px] text-indigo-500/80 mt-2 normal-case tracking-normal">
                   Practice for this meeting. {selectedDealId ? 'Deal context loaded below.' : 'Select a deal below if one applies.'}
                 </p>
               </div>
             )}
 
             {crmDeals.length > 0 && conversation.status !== 'connected' && (
-              <div className="px-6 py-3 border-t border-cyan-500/30 text-[10px] uppercase tracking-[0.2em] text-zinc-400">
+              <div className="px-6 py-3 border-t border-indigo-500/30 text-[10px] uppercase tracking-[0.2em] text-zinc-400">
                 <label className="block mb-2">Rehearse one of your deals (optional)</label>
                 <select
                   value={selectedDealId}
                   onChange={(e) => setSelectedDealId(e.target.value)}
-                  className="w-full bg-black border border-cyan-500/30 text-zinc-200 text-xs p-2 normal-case tracking-normal"
+                  className="w-full bg-black border border-indigo-500/30 text-zinc-200 text-xs p-2 normal-case tracking-normal"
                 >
                   <option value="">No deal: standard practice</option>
                   {crmDeals.map(d => (
@@ -1074,18 +1074,18 @@ let boardroomScoreResultId = null;
               </div>
             )}
 
-            <div className="flex justify-between items-center p-6 border-t border-cyan-500/30 bg-cyan-950/10">
+            <div className="flex justify-between items-center p-6 border-t border-indigo-500/30 bg-indigo-950/10">
               <div className="flex gap-4">
                 {conversation.status !== 'connected' ? (
                   <button
                     onClick={handleStartCall}
                     disabled={isVerifying || isAnalyzing}
-                    className="px-8 py-3 bg-cyan-400/10 border border-cyan-400 text-cyan-400 text-[10px] font-bold uppercase tracking-[0.2em] hover:bg-cyan-400 hover:text-black transition-all disabled:opacity-50"
+                    className="px-8 py-3 bg-indigo-400/10 border border-indigo-400 text-indigo-400 text-[10px] font-bold uppercase tracking-[0.2em] hover:bg-indigo-400 hover:text-black transition-all disabled:opacity-50"
                   >
                     {isVerifying ? 'VERIFYING...' : 'INITIATE LINK'}
                   </button>
                 ) : (
-                  <button className="px-6 py-2 border border-cyan-500/30 text-[10px] uppercase tracking-[0.2em] hover:bg-cyan-500/10 transition-colors opacity-50">MUTE COMMS</button>
+                  <button className="px-6 py-2 border border-indigo-500/30 text-[10px] uppercase tracking-[0.2em] hover:bg-indigo-500/10 transition-colors opacity-50">MUTE COMMS</button>
                 )}
               </div>
               {conversation.status === 'connected' ? (
@@ -1099,7 +1099,7 @@ let boardroomScoreResultId = null;
                 <button
                   onClick={() => { setActiveAgent(null); setConsentGiven(false); setConsentChecked(false); }}
                   disabled={isAnalyzing}
-                  className="px-6 py-3 border border-transparent text-cyan-500/50 text-[10px] uppercase tracking-[0.2em] hover:border-cyan-500/30 hover:bg-cyan-500/10 transition-all disabled:opacity-0"
+                  className="px-6 py-3 border border-transparent text-indigo-500/50 text-[10px] uppercase tracking-[0.2em] hover:border-indigo-500/30 hover:bg-indigo-500/10 transition-all disabled:opacity-0"
                 >
                   ABORT
                 </button>
@@ -1111,7 +1111,7 @@ let boardroomScoreResultId = null;
 
       {activeAgent && !consentGiven && (
         <div className="fixed inset-0 z-[10000] flex items-center justify-center p-6 backdrop-blur-2xl bg-black/95 font-mono">
-          <div className="w-full max-w-2xl border border-[#22D3EE]/30 p-12 bg-[#050505] shadow-[0_0_80px_rgba(34,211,238,0.1)] text-center relative">
+          <div className="w-full max-w-2xl border border-[#818cf8]/30 p-12 bg-[#050505] shadow-[0_0_80px_rgba(129,140,248,0.1)] text-center relative">
             <h2 className="text-3xl font-bold mb-6 uppercase italic tracking-tighter text-white">
               Consent Required
             </h2>
@@ -1123,7 +1123,7 @@ let boardroomScoreResultId = null;
                 type="checkbox"
                 checked={consentChecked}
                 onChange={(e) => setConsentChecked(e.target.checked)}
-                className="w-4 h-4 accent-[#22D3EE]"
+                className="w-4 h-4 accent-[#818cf8]"
               />
               I understand and consent to proceed
             </label>
@@ -1133,7 +1133,7 @@ let boardroomScoreResultId = null;
                 setConsentTimestamp(new Date().toISOString());
               }}
               disabled={!consentChecked}
-              className="w-full py-4 bg-[#22D3EE] text-black font-bold uppercase tracking-[0.2em] text-[10px] hover:bg-white transition-all disabled:opacity-40 disabled:cursor-not-allowed"
+              className="w-full py-4 bg-[#818cf8] text-black font-bold uppercase tracking-[0.2em] text-[10px] hover:bg-white transition-all disabled:opacity-40 disabled:cursor-not-allowed"
             >
               Continue
             </button>
@@ -1143,7 +1143,7 @@ let boardroomScoreResultId = null;
 
       {showAudit && (
         <div className="fixed inset-0 z-[110] flex items-center justify-center p-6 backdrop-blur-2xl bg-black/95 font-mono">
-          <div className="w-full max-w-2xl border border-[#22D3EE]/30 p-12 bg-[#050505] shadow-[0_0_80px_rgba(34,211,238,0.1)] text-center relative">
+          <div className="w-full max-w-2xl border border-[#818cf8]/30 p-12 bg-[#050505] shadow-[0_0_80px_rgba(129,140,248,0.1)] text-center relative">
             <h2 className={`text-3xl font-bold mb-2 uppercase italic tracking-tighter ${cutOff ? 'text-red-500' : 'text-white'}`}>
               {cutOff ? 'TRIAL TIME EXCEEDED' : 'SIMULATION COMPLETE'}
             </h2>
@@ -1152,7 +1152,7 @@ let boardroomScoreResultId = null;
             </p>
             <div className="bg-[#0a0a0a] border border-white/5 p-8 mb-6">
               <p className="text-zinc-500 text-[10px] uppercase mb-2 tracking-widest">Aggregate Score</p>
-              <p className={`text-7xl font-bold italic tracking-tighter ${cutOff ? 'text-red-500' : 'text-[#22D3EE]'}`}>
+              <p className={`text-7xl font-bold italic tracking-tighter ${cutOff ? 'text-red-500' : 'text-[#818cf8]'}`}>
                 {recentScore > 0 ? recentScore : '—'}
               </p>
               {noSpeechDetected && (
@@ -1180,16 +1180,16 @@ let boardroomScoreResultId = null;
               )}
             </div>
             {qualificationStatus && recentScore > 0 && (
-              <div className="mb-6 border border-cyan-500/20 p-4 bg-cyan-950/10">
+              <div className="mb-6 border border-indigo-500/20 p-4 bg-indigo-950/10">
                 <p className="text-zinc-500 text-[9px] uppercase tracking-widest mb-1">Qualification Status</p>
-                <p className="text-[#22D3EE] text-sm font-bold uppercase tracking-widest">{qualificationStatus}</p>
+                <p className="text-[#818cf8] text-sm font-bold uppercase tracking-widest">{qualificationStatus}</p>
                 <p className="text-zinc-600 text-[9px] uppercase tracking-widest mt-1">{currentHostilityPercent}% Hostility Reached</p>
               </div>
             )}
             <div className="flex gap-4">
               {!noSpeechDetected && (
               <Link href="/coach" className="flex-1">
-                <button className={`w-full py-4 font-bold uppercase tracking-[0.2em] text-[10px] transition-all ${cutOff ? 'bg-red-500 text-white hover:bg-red-400' : 'bg-[#22D3EE] text-black hover:bg-white'}`}>
+                <button className={`w-full py-4 font-bold uppercase tracking-[0.2em] text-[10px] transition-all ${cutOff ? 'bg-red-500 text-white hover:bg-red-400' : 'bg-[#818cf8] text-black hover:bg-white'}`}>
                   ANALYZE WITH COACH
                 </button>
               </Link>
@@ -1207,7 +1207,7 @@ let boardroomScoreResultId = null;
 
       {hasZeroSessions && !onboardingDismissed && (
         <div className="fixed inset-0 z-[110] flex items-center justify-center p-6 backdrop-blur-2xl bg-black/95 font-mono">
-          <div className="w-full max-w-2xl border border-[#22D3EE]/30 p-12 bg-[#050505] shadow-[0_0_80px_rgba(34,211,238,0.1)] text-center relative">
+          <div className="w-full max-w-2xl border border-[#818cf8]/30 p-12 bg-[#050505] shadow-[0_0_80px_rgba(129,140,248,0.1)] text-center relative">
             <h2 className="text-3xl font-bold mb-6 uppercase italic tracking-tighter text-white">
               First Simulation
             </h2>
@@ -1217,25 +1217,25 @@ let boardroomScoreResultId = null;
             <div className="grid grid-cols-2 gap-4">
               <button
                 onClick={() => { setOnboardingDismissed(true); handleSelectPersona(RICHARD_ID); }}
-                className="py-4 border border-white/10 text-white font-bold uppercase tracking-[0.15em] text-[10px] hover:border-[#22D3EE]/40 hover:bg-white/5 transition-all"
+                className="py-4 border border-white/10 text-white font-bold uppercase tracking-[0.15em] text-[10px] hover:border-[#818cf8]/40 hover:bg-white/5 transition-all"
               >
                 Richard Vance
               </button>
               <button
                 onClick={() => { setOnboardingDismissed(true); handleSelectPersona(SANDRA_ID); }}
-                className="py-4 border border-white/10 text-white font-bold uppercase tracking-[0.15em] text-[10px] hover:border-[#22D3EE]/40 hover:bg-white/5 transition-all"
+                className="py-4 border border-white/10 text-white font-bold uppercase tracking-[0.15em] text-[10px] hover:border-[#818cf8]/40 hover:bg-white/5 transition-all"
               >
                 Sandra Chen
               </button>
               <button
                 onClick={() => { setOnboardingDismissed(true); handleSelectPersona(PRIYA_ID); }}
-                className="py-4 border border-white/10 text-white font-bold uppercase tracking-[0.15em] text-[10px] hover:border-[#22D3EE]/40 hover:bg-white/5 transition-all"
+                className="py-4 border border-white/10 text-white font-bold uppercase tracking-[0.15em] text-[10px] hover:border-[#818cf8]/40 hover:bg-white/5 transition-all"
               >
                 Priya Malhotra
               </button>
               <button
                 onClick={() => { setOnboardingDismissed(true); handleSelectPersona(RAKESH_ID); }}
-                className="py-4 border border-white/10 text-white font-bold uppercase tracking-[0.15em] text-[10px] hover:border-[#22D3EE]/40 hover:bg-white/5 transition-all"
+                className="py-4 border border-white/10 text-white font-bold uppercase tracking-[0.15em] text-[10px] hover:border-[#818cf8]/40 hover:bg-white/5 transition-all"
               >
                 Rakesh Iyer
               </button>

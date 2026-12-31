@@ -6,13 +6,13 @@ import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 
 function scoreColor(score) {
-  if (score >= 70) return '#00c8e0'
+  if (score >= 70) return '#5e6ad2'
   if (score >= 40) return '#f5a623'
   return '#e84545'
 }
 
 function statusColor(status) {
-  if (status === 'excelling') return '#00c8e0'
+  if (status === 'excelling') return '#5e6ad2'
   if (status === 'on_track') return '#4ade80'
   if (status === 'needs_attention') return '#f5a623'
   if (status === 'at_risk') return '#e84545'
@@ -38,7 +38,7 @@ function statusIcon(status) {
 function priorityColor(priority) {
   if (priority === 'high') return '#e84545'
   if (priority === 'medium') return '#f5a623'
-  if (priority === 'positive') return '#00c8e0'
+  if (priority === 'positive') return '#5e6ad2'
   return 'rgba(255,255,255,0.4)'
 }
 
@@ -103,7 +103,7 @@ export default function CoachingPageClient() {
       {/* Header */}
       <div style={{ background: 'rgba(255,255,255,0.03)', borderBottom: '1px solid rgba(255,255,255,0.06)', padding: '16px 40px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-          <span style={{ color: '#00c8e0', fontWeight: 900, fontSize: 16, letterSpacing: '0.1em' }}>REPREADY</span>
+          <span style={{ color: '#5e6ad2', fontWeight: 900, fontSize: 16, letterSpacing: '0.1em' }}>REPREADY</span>
           <span style={{ color: 'rgba(255,255,255,0.2)' }}>//</span>
           <span style={{ color: '#ffd700', fontSize: 12, letterSpacing: '0.15em' }}>COACHING HUB</span>
         </div>
@@ -116,7 +116,7 @@ export default function CoachingPageClient() {
           <Link href="/dashboard/assignments" style={{ fontSize: 11, color: '#ffd700', textDecoration: 'none', letterSpacing: '0.1em' }}>AUTO ASSIGN →</Link>
           <Link href="/dashboard/lms" style={{ fontSize: 11, color: '#ffd700', textDecoration: 'none', letterSpacing: '0.1em' }}>LMS →</Link>
           {isManager && <Link href="/dashboard/admin" style={{ fontSize: 11, color: '#e84545', textDecoration: 'none', letterSpacing: '0.1em', fontWeight: 700 }}>ADMIN →</Link>}
-          <Link href="/deck" style={{ fontSize: 11, color: '#00c8e0', textDecoration: 'none', letterSpacing: '0.1em' }}>← BACK TO APP</Link>
+          <Link href="/deck" style={{ fontSize: 11, color: '#5e6ad2', textDecoration: 'none', letterSpacing: '0.1em' }}>← BACK TO APP</Link>
         </div>
       </div>
 
@@ -135,9 +135,9 @@ export default function CoachingPageClient() {
                 key={r}
                 onClick={() => setRange(r)}
                 style={{
-                  background: range === r ? 'rgba(0,200,224,0.15)' : 'rgba(255,255,255,0.04)',
-                  border: `1px solid ${range === r ? '#00c8e0' : 'rgba(255,255,255,0.08)'}`,
-                  color: range === r ? '#00c8e0' : 'rgba(255,255,255,0.4)',
+                  background: range === r ? 'rgba(94,106,210,0.15)' : 'rgba(255,255,255,0.04)',
+                  border: `1px solid ${range === r ? '#5e6ad2' : 'rgba(255,255,255,0.08)'}`,
+                  color: range === r ? '#5e6ad2' : 'rgba(255,255,255,0.4)',
                   padding: '6px 14px',
                   borderRadius: 6,
                   fontSize: 12,
@@ -175,7 +175,7 @@ export default function CoachingPageClient() {
                   label="Total Reps"
                   value={team.totalReps}
                   sub="active in period"
-                  color="#00c8e0"
+                  color="#5e6ad2"
                 />
                 <KpiCard
                   label="Needs Attention"
@@ -210,7 +210,7 @@ export default function CoachingPageClient() {
                 return (
                   <div key={rep.email} style={{
                     background: 'rgba(255,255,255,0.03)',
-                    border: `1px solid ${isExpanded ? 'rgba(0,200,224,0.2)' : 'rgba(255,255,255,0.06)'}`,
+                    border: `1px solid ${isExpanded ? 'rgba(94,106,210,0.2)' : 'rgba(255,255,255,0.06)'}`,
                     borderRadius: 10,
                     overflow: 'hidden',
                     borderLeft: `3px solid ${statusColor(rep.coachingStatus)}`
@@ -316,7 +316,7 @@ export default function CoachingPageClient() {
                               <div style={{ display: 'flex', gap: 12 }}>
                                 {Object.entries(rep.grades).map(([grade, count]) => (
                                   <div key={grade} style={{ textAlign: 'center' }}>
-                                    <div style={{ fontSize: 16, fontWeight: 800, color: count > 0 ? (grade === 'Elite' ? '#ffd700' : grade === 'Strong' ? '#00c8e0' : grade === 'Qualified' ? '#4ade80' : '#e84545') : 'rgba(255,255,255,0.15)' }}>
+                                    <div style={{ fontSize: 16, fontWeight: 800, color: count > 0 ? (grade === 'Elite' ? '#ffd700' : grade === 'Strong' ? '#5e6ad2' : grade === 'Qualified' ? '#4ade80' : '#e84545') : 'rgba(255,255,255,0.15)' }}>
                                       {count}
                                     </div>
                                     <div style={{ fontSize: 9, color: 'rgba(255,255,255,0.3)', letterSpacing: '0.05em' }}>{grade.toUpperCase()}</div>
@@ -349,14 +349,14 @@ export default function CoachingPageClient() {
                             </h3>
                             {rep.coachingActions.length === 0 ? (
                               <div style={{
-                                background: 'rgba(0,200,224,0.05)',
-                                border: '1px solid rgba(0,200,224,0.1)',
+                                background: 'rgba(94,106,210,0.05)',
+                                border: '1px solid rgba(94,106,210,0.1)',
                                 borderRadius: 8,
                                 padding: '20px',
                                 textAlign: 'center'
                               }}>
                                 <div style={{ fontSize: 24, marginBottom: 8 }}>✅</div>
-                                <div style={{ fontSize: 13, color: '#00c8e0', fontWeight: 600 }}>No coaching actions needed</div>
+                                <div style={{ fontSize: 13, color: '#5e6ad2', fontWeight: 600 }}>No coaching actions needed</div>
                                 <div style={{ fontSize: 11, color: 'rgba(255,255,255,0.3)', marginTop: 4 }}>This rep is performing well across all dimensions</div>
                               </div>
                             ) : (
@@ -403,9 +403,9 @@ export default function CoachingPageClient() {
                                 <div style={{ display: 'flex', gap: 8 }}>
                                   {rep.strongest.map(s => (
                                     <span key={s.key} style={{
-                                      background: 'rgba(0,200,224,0.08)',
-                                      border: '1px solid rgba(0,200,224,0.15)',
-                                      color: '#00c8e0',
+                                      background: 'rgba(94,106,210,0.08)',
+                                      border: '1px solid rgba(94,106,210,0.15)',
+                                      color: '#5e6ad2',
                                       padding: '4px 10px',
                                       borderRadius: 20,
                                       fontSize: 11,

@@ -3799,18 +3799,18 @@ Evaluate the sales rep's performance and return JSON with:
   <style>
     body { font-family: Inter, system-ui, sans-serif; background: #0a0a0f; color: #e0e0e0; margin: 0; padding: 40px; }
     .container { max-width: 800px; margin: 0 auto; }
-    h1 { color: #00c8e0; font-size: 24px; }
+    h1 { color: #5e6ad2; font-size: 24px; }
     .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px; margin: 24px 0; }
     .stat-card { background: #141420; border: 1px solid #1e1e30; border-radius: 8px; padding: 16px; }
     .stat-label { font-size: 11px; color: #888; text-transform: uppercase; letter-spacing: 0.1em; }
-    .stat-value { font-size: 28px; font-weight: 700; color: #00c8e0; margin-top: 4px; }
+    .stat-value { font-size: 28px; font-weight: 700; color: #5e6ad2; margin-top: 4px; }
     .session-list { margin-top: 24px; }
     .session-row { background: #141420; border: 1px solid #1e1e30; border-radius: 6px; padding: 12px 16px; margin-bottom: 8px; display: flex; justify-content: space-between; align-items: center; }
     .score { font-weight: 700; }
     .score.high { color: #4ade80; }
     .score.mid { color: #f5a623; }
     .score.low { color: #e84545; }
-    .btn { background: #00c8e0; color: #0a0a0f; border: none; padding: 10px 24px; border-radius: 6px; font-weight: 600; cursor: pointer; margin-top: 16px; }
+    .btn { background: #5e6ad2; color: #0a0a0f; border: none; padding: 10px 24px; border-radius: 6px; font-weight: 600; cursor: pointer; margin-top: 16px; }
     .btn:hover { background: #00b0c8; }
   </style>
 </head>

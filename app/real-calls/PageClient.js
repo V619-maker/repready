@@ -18,7 +18,7 @@ const UNSUPPORTED_MESSAGES = {
 }
 
 function scoreColor(score) {
-  if (score >= 70) return '#22D3EE'
+  if (score >= 70) return '#818cf8'
   if (score >= 40) return '#F5A623'
   return '#E63946'
 }
@@ -298,26 +298,26 @@ export default function RealCallsPage() {
   if (!isLoaded || (isLoaded && !user)) {
     return (
       <div className="min-h-screen bg-black flex items-center justify-center">
-        <p className="text-[#22D3EE] text-xs uppercase tracking-[0.3em]">Loading...</p>
+        <p className="text-[#818cf8] text-xs uppercase tracking-[0.3em]">Loading...</p>
       </div>
     )
   }
 
   return (
     <div className="w-full min-h-screen bg-[#050505] text-zinc-300 font-mono p-4 md:p-10 relative">
-      <div className="absolute inset-0 opacity-5 pointer-events-none" style={{ backgroundImage: 'linear-gradient(#22D3EE 1px, transparent 1px), linear-gradient(90deg, #22D3EE 1px, transparent 1px)', backgroundSize: '40px 40px' }}></div>
+      <div className="absolute inset-0 opacity-5 pointer-events-none" style={{ backgroundImage: 'linear-gradient(#818cf8 1px, transparent 1px), linear-gradient(90deg, #818cf8 1px, transparent 1px)', backgroundSize: '40px 40px' }}></div>
 
       <div className="max-w-5xl mx-auto relative z-10">
         <header className="mb-10 flex flex-col md:flex-row md:justify-between md:items-end gap-6 border-b border-white/5 pb-8">
           <div>
             <h1 className="text-4xl md:text-5xl font-bold text-white uppercase italic tracking-tighter">Real Call Scoring</h1>
-            <p className="text-[#22D3EE] text-[10px] uppercase tracking-[0.4em] mt-2">Upload or Paste // Get Boardroom Feedback</p>
+            <p className="text-[#818cf8] text-[10px] uppercase tracking-[0.4em] mt-2">Upload or Paste // Get Boardroom Feedback</p>
           </div>
           <div className="flex items-center gap-6">
-            <Link href="/dashboard" className="text-[10px] text-zinc-500 hover:text-[#22D3EE] uppercase tracking-widest transition-colors mt-2">
+            <Link href="/dashboard" className="text-[10px] text-zinc-500 hover:text-[#818cf8] uppercase tracking-widest transition-colors mt-2">
               Dashboard →
             </Link>
-            <Link href="/my-stats" className="text-[10px] text-zinc-500 hover:text-[#22D3EE] uppercase tracking-widest transition-colors mt-2">
+            <Link href="/my-stats" className="text-[10px] text-zinc-500 hover:text-[#818cf8] uppercase tracking-widest transition-colors mt-2">
               My Stats →
             </Link>
             <Link href="/deck">
@@ -330,14 +330,14 @@ export default function RealCallsPage() {
 
         {view === VIEW.DEEP_LINK_LOADING && (
           <div className="border border-white/5 bg-[#0a0a0a] p-12 text-center">
-            <p className="text-[#22D3EE] text-xs uppercase tracking-[0.3em] animate-pulse">Loading call record...</p>
+            <p className="text-[#818cf8] text-xs uppercase tracking-[0.3em] animate-pulse">Loading call record...</p>
           </div>
         )}
 
         {view === VIEW.DEEP_LINK_ERROR && (
           <div className="border border-red-500/20 bg-red-950/5 p-12 text-center">
             <p className="text-red-400 text-sm mb-6">{deepLinkError}</p>
-            <button onClick={resetToForm} className="px-8 py-3 border border-[#22D3EE]/50 text-[#22D3EE] font-bold uppercase tracking-[0.2em] text-[10px] hover:bg-[#22D3EE]/10 transition-all">
+            <button onClick={resetToForm} className="px-8 py-3 border border-[#818cf8]/50 text-[#818cf8] font-bold uppercase tracking-[0.2em] text-[10px] hover:bg-[#818cf8]/10 transition-all">
               Start a New Call
             </button>
           </div>
@@ -362,7 +362,7 @@ export default function RealCallsPage() {
 
         {view === VIEW.PROCESSING && (
           <div className="border border-white/5 bg-[#0a0a0a] p-12 text-center">
-            <p className="text-[#22D3EE] text-xs uppercase tracking-[0.3em] animate-pulse mb-4">
+            <p className="text-[#818cf8] text-xs uppercase tracking-[0.3em] animate-pulse mb-4">
               {inputMode === 'upload'
                 ? 'Transcribing your call — this can take a minute for longer recordings...'
                 : 'Analyzing your transcript — this can take a moment...'}
@@ -377,7 +377,7 @@ export default function RealCallsPage() {
             <p className="text-zinc-300 text-sm mb-8 max-w-lg mx-auto leading-relaxed">
               {UNSUPPORTED_MESSAGES[unsupportedReason] || 'This call could not be processed.'}
             </p>
-            <button onClick={resetToForm} className="px-8 py-3 border border-[#22D3EE]/50 text-[#22D3EE] font-bold uppercase tracking-[0.2em] text-[10px] hover:bg-[#22D3EE]/10 transition-all">
+            <button onClick={resetToForm} className="px-8 py-3 border border-[#818cf8]/50 text-[#818cf8] font-bold uppercase tracking-[0.2em] text-[10px] hover:bg-[#818cf8]/10 transition-all">
               Back to Form
             </button>
           </div>
@@ -404,7 +404,7 @@ export default function RealCallsPage() {
 
             {view === VIEW.CONFIRMING ? (
               <div className="border border-white/5 bg-[#0a0a0a] p-12 text-center">
-                <p className="text-[#22D3EE] text-xs uppercase tracking-[0.3em] animate-pulse">Scoring the call — running boardroom analysis...</p>
+                <p className="text-[#818cf8] text-xs uppercase tracking-[0.3em] animate-pulse">Scoring the call — running boardroom analysis...</p>
               </div>
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -413,20 +413,20 @@ export default function RealCallsPage() {
                   return (
                     <div
                       key={s.label}
-                      className={`border p-6 flex flex-col justify-between ${isSuggested ? 'border-[#22D3EE]/40 bg-[#22D3EE]/[0.03]' : 'border-white/5 bg-[#0a0a0a]'}`}
+                      className={`border p-6 flex flex-col justify-between ${isSuggested ? 'border-[#818cf8]/40 bg-[#818cf8]/[0.03]' : 'border-white/5 bg-[#0a0a0a]'}`}
                     >
                       <div>
                         <div className="flex items-center justify-between mb-2">
                           <p className="text-white text-sm font-bold uppercase tracking-tight">{s.label}</p>
                           {isSuggested && (
-                            <span className="text-[9px] font-bold uppercase tracking-[0.15em] text-[#22D3EE]">Suggested Rep</span>
+                            <span className="text-[9px] font-bold uppercase tracking-[0.15em] text-[#818cf8]">Suggested Rep</span>
                           )}
                         </div>
                         <p className="text-zinc-500 text-xs italic leading-relaxed line-clamp-4">"{s.snippet}"</p>
                       </div>
                       <button
                         onClick={() => confirmSpeaker(s.label)}
-                        className="mt-6 px-6 py-3 border border-[#22D3EE]/50 text-[#22D3EE] font-bold uppercase tracking-[0.2em] text-[10px] hover:bg-[#22D3EE]/10 transition-all"
+                        className="mt-6 px-6 py-3 border border-[#818cf8]/50 text-[#818cf8] font-bold uppercase tracking-[0.2em] text-[10px] hover:bg-[#818cf8]/10 transition-all"
                       >
                         This is the Rep
                       </button>
@@ -453,14 +453,14 @@ function FormState({ inputMode, setInputMode, file, setFile, transcriptText, set
         <button
           type="button"
           onClick={() => setInputMode('upload')}
-          className={`px-6 py-3 text-[10px] font-bold uppercase tracking-[0.2em] transition-all ${inputMode === 'upload' ? 'bg-[#22D3EE]/10 text-[#22D3EE]' : 'text-zinc-500 hover:text-white'}`}
+          className={`px-6 py-3 text-[10px] font-bold uppercase tracking-[0.2em] transition-all ${inputMode === 'upload' ? 'bg-[#818cf8]/10 text-[#818cf8]' : 'text-zinc-500 hover:text-white'}`}
         >
           Upload Audio
         </button>
         <button
           type="button"
           onClick={() => setInputMode('paste')}
-          className={`px-6 py-3 text-[10px] font-bold uppercase tracking-[0.2em] transition-all border-l border-white/10 ${inputMode === 'paste' ? 'bg-[#22D3EE]/10 text-[#22D3EE]' : 'text-zinc-500 hover:text-white'}`}
+          className={`px-6 py-3 text-[10px] font-bold uppercase tracking-[0.2em] transition-all border-l border-white/10 ${inputMode === 'paste' ? 'bg-[#818cf8]/10 text-[#818cf8]' : 'text-zinc-500 hover:text-white'}`}
         >
           Paste Transcript
         </button>
@@ -468,7 +468,7 @@ function FormState({ inputMode, setInputMode, file, setFile, transcriptText, set
           <button
             type="button"
             onClick={() => setInputMode('gong')}
-            className={`px-6 py-3 text-[10px] font-bold uppercase tracking-[0.2em] transition-all border-l border-white/10 ${inputMode === 'gong' ? 'bg-[#22D3EE]/10 text-[#22D3EE]' : 'text-zinc-500 hover:text-white'}`}
+            className={`px-6 py-3 text-[10px] font-bold uppercase tracking-[0.2em] transition-all border-l border-white/10 ${inputMode === 'gong' ? 'bg-[#818cf8]/10 text-[#818cf8]' : 'text-zinc-500 hover:text-white'}`}
           >
             Import From Gong
           </button>
@@ -491,7 +491,7 @@ function FormState({ inputMode, setInputMode, file, setFile, transcriptText, set
               key={c.id}
               type="button"
               onClick={() => onImportGong(c.id)}
-              className="w-full text-left border border-white/10 hover:border-[#22D3EE]/50 px-4 py-3 transition-all"
+              className="w-full text-left border border-white/10 hover:border-[#818cf8]/50 px-4 py-3 transition-all"
             >
               <span className="text-white text-xs block">{c.title}</span>
               <span className="text-zinc-600 text-[10px]">{c.started ? new Date(c.started).toLocaleString() : ''}{c.durationSeconds ? ` · ${Math.round(c.durationSeconds / 60)} min` : ''}</span>
@@ -510,7 +510,7 @@ function FormState({ inputMode, setInputMode, file, setFile, transcriptText, set
             />
             {file && <p className="text-zinc-600 text-[10px] mt-2">{file.name}</p>}
           </div>
-          <button type="submit" className="px-8 py-3 border border-[#22D3EE]/50 text-[#22D3EE] font-bold uppercase tracking-[0.2em] text-[10px] hover:bg-[#22D3EE]/10 transition-all">
+          <button type="submit" className="px-8 py-3 border border-[#818cf8]/50 text-[#818cf8] font-bold uppercase tracking-[0.2em] text-[10px] hover:bg-[#818cf8]/10 transition-all">
             Score This Call
           </button>
         </form>
@@ -523,10 +523,10 @@ function FormState({ inputMode, setInputMode, file, setFile, transcriptText, set
               onChange={(e) => setTranscriptText(e.target.value)}
               placeholder={'Rep: Hi there, thanks for taking the call today.\nProspect: Hello, sure, go ahead.'}
               rows={12}
-              className="w-full bg-black border border-white/10 text-zinc-300 text-xs p-4 leading-relaxed focus:outline-none focus:border-[#22D3EE]/50 font-mono"
+              className="w-full bg-black border border-white/10 text-zinc-300 text-xs p-4 leading-relaxed focus:outline-none focus:border-[#818cf8]/50 font-mono"
             />
           </div>
-          <button type="submit" className="px-8 py-3 border border-[#22D3EE]/50 text-[#22D3EE] font-bold uppercase tracking-[0.2em] text-[10px] hover:bg-[#22D3EE]/10 transition-all">
+          <button type="submit" className="px-8 py-3 border border-[#818cf8]/50 text-[#818cf8] font-bold uppercase tracking-[0.2em] text-[10px] hover:bg-[#818cf8]/10 transition-all">
             Score This Call
           </button>
         </form>
@@ -553,13 +553,13 @@ function ReportState({ record, onStartNew }) {
         <div className="flex items-center justify-between mb-6">
           <div>
             <p className="text-zinc-500 text-[10px] uppercase mb-1 tracking-widest">Final Score</p>
-            <p className="text-6xl font-bold italic tracking-tighter text-[#22D3EE]">{record.finalScore ?? '--'}</p>
+            <p className="text-6xl font-bold italic tracking-tighter text-[#818cf8]">{record.finalScore ?? '--'}</p>
           </div>
           <div className="text-right">
             <p className="text-zinc-500 text-[10px] uppercase mb-1 tracking-widest">Grade</p>
             <p className={`text-6xl font-bold italic tracking-tighter ${
               record.grade === 'A' ? 'text-green-400' :
-              record.grade === 'B' ? 'text-[#22D3EE]' :
+              record.grade === 'B' ? 'text-[#818cf8]' :
               record.grade === 'C' ? 'text-[#F5A623]' :
               'text-red-500'
             }`}>{record.grade ?? '--'}</p>
@@ -604,9 +604,9 @@ function ReportState({ record, onStartNew }) {
       </div>
 
       {/* One thing to fix next */}
-      <div className="border border-[#22D3EE]/20 bg-[#22D3EE]/5 p-6">
-        <h3 className="text-[#22D3EE] text-[10px] font-bold uppercase tracking-[0.2em] mb-4">One Thing To Fix Next</h3>
-        <CoachingField text={record.oneThingToFixNext} evidence={record.oneThingToFixNextEvidence} accentClass="border-[#22D3EE]/40" />
+      <div className="border border-[#818cf8]/20 bg-[#818cf8]/5 p-6">
+        <h3 className="text-[#818cf8] text-[10px] font-bold uppercase tracking-[0.2em] mb-4">One Thing To Fix Next</h3>
+        <CoachingField text={record.oneThingToFixNext} evidence={record.oneThingToFixNextEvidence} accentClass="border-[#818cf8]/40" />
       </div>
 
       {/* Skill Matrix */}
@@ -652,7 +652,7 @@ function ReportState({ record, onStartNew }) {
           <h3 className="text-zinc-500 text-[10px] font-bold uppercase tracking-[0.2em] mb-6 border-b border-white/5 pb-4">Scored Transcript</h3>
           <div className="space-y-3 text-xs max-h-[500px] overflow-y-auto pr-2">
             {record.transcript.split('\n').filter(Boolean).map((line, i) => (
-              <div key={i} className={`${line.startsWith('Rep:') ? 'text-[#22D3EE]' : 'text-red-400'} opacity-80 leading-relaxed`}>
+              <div key={i} className={`${line.startsWith('Rep:') ? 'text-[#818cf8]' : 'text-red-400'} opacity-80 leading-relaxed`}>
                 {line}
               </div>
             ))}

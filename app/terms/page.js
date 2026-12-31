@@ -20,7 +20,7 @@ export default function TermsPage() {
   return (
     <div className="min-h-screen bg-[#f5f6f8]">
       <div className="bg-white border-b border-slate-100 px-6 py-12 text-center">
-        <span className="inline-block bg-cyan-50 text-cyan-700 border border-cyan-200 text-[11px] font-bold uppercase tracking-widest px-3 py-1 rounded-full mb-4">Legal</span>
+        <span className="inline-block bg-indigo-50 text-indigo-700 border border-indigo-200 text-[11px] font-bold uppercase tracking-widest px-3 py-1 rounded-full mb-4">Legal</span>
         <h1 className="text-3xl font-black text-slate-900 tracking-tight mb-2">Terms of Service</h1>
         <p className="text-slate-400 text-sm">Effective Date: March 7, 2026</p>
       </div>
@@ -76,12 +76,12 @@ export default function TermsPage() {
           </div>
           <div>
             <h2 className="text-base font-black text-slate-900 mb-3">10. Contact</h2>
-            <p className="text-slate-500 text-sm leading-relaxed">For questions about these terms, contact <a href="mailto:sales@repready.site" className="text-cyan-600 hover:underline">sales@repready.site</a></p>
+            <p className="text-slate-500 text-sm leading-relaxed">For questions about these terms, contact <a href="mailto:sales@repready.site" className="text-indigo-600 hover:underline">sales@repready.site</a></p>
           </div>
         </div>
       </div>
       <div className="text-center pb-12">
-        <a href="/" className="text-sm text-cyan-600 hover:underline">← Back to RepReady</a>
+        <a href="/" className="text-sm text-indigo-600 hover:underline">← Back to RepReady</a>
       </div>
     </div>
   )

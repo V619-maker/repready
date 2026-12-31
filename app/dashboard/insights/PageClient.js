@@ -6,7 +6,7 @@ import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 
 function scoreColor(score) {
-  if (score >= 70) return '#00c8e0'
+  if (score >= 70) return '#5e6ad2'
   if (score >= 40) return '#f5a623'
   return '#e84545'
 }
@@ -14,7 +14,7 @@ function scoreColor(score) {
 function severityColor(sev) {
   if (sev === 'high') return '#e84545'
   if (sev === 'medium') return '#f5a623'
-  return '#00c8e0'
+  return '#5e6ad2'
 }
 
 function severityIcon(sev) {
@@ -24,7 +24,7 @@ function severityIcon(sev) {
 }
 
 // Mini sparkline chart drawn on canvas
-function Sparkline({ data, width = 200, height = 40, color = '#00c8e0' }) {
+function Sparkline({ data, width = 200, height = 40, color = '#5e6ad2' }) {
   const canvasRef = useRef(null)
   useEffect(() => {
     const canvas = canvasRef.current
@@ -134,13 +134,13 @@ export default function InsightsPage() {
   }
 
   if (!isLoaded || loading) return (
-    <div style={{ minHeight: '100vh', background: '#0a0d14', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-      <p style={{ color: '#00c8e0', fontFamily: 'monospace', letterSpacing: '0.1em' }}>LOADING INTELLIGENCE...</p>
+    <div style={{ minHeight: '100vh', background: '#0c0a09', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+      <p style={{ color: '#5e6ad2', fontFamily: 'monospace', letterSpacing: '0.1em' }}>LOADING INTELLIGENCE...</p>
     </div>
   )
 
   if (error) return (
-    <div style={{ minHeight: '100vh', background: '#0a0d14', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+    <div style={{ minHeight: '100vh', background: '#0c0a09', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
       <p style={{ color: '#e84545', fontFamily: 'monospace' }}>{error}</p>
     </div>
   )
@@ -152,12 +152,12 @@ export default function InsightsPage() {
   const insights = data?.insights || []
 
   return (
-    <div style={{ minHeight: '100vh', background: '#0a0d14', color: '#fff', fontFamily: 'monospace' }}>
+    <div style={{ minHeight: '100vh', background: '#0c0a09', color: '#fff', fontFamily: 'monospace' }}>
 
       {/* HEADER */}
-      <div style={{ borderBottom: '1px solid rgba(0,200,224,0.15)', padding: '16px 40px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: '#0d1117' }}>
+      <div style={{ borderBottom: '1px solid rgba(94,106,210,0.15)', padding: '16px 40px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: '#1c1917' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
-          <span style={{ color: '#00c8e0', fontWeight: 900, fontSize: 16, letterSpacing: '0.1em' }}>REPREADY</span>
+          <span style={{ color: '#5e6ad2', fontWeight: 900, fontSize: 16, letterSpacing: '0.1em' }}>REPREADY</span>
           <span style={{ color: 'rgba(255,255,255,0.2)' }}>//</span>
           <span style={{ color: 'rgba(255,255,255,0.5)', fontSize: 12, letterSpacing: '0.15em' }}>PERFORMANCE INTELLIGENCE</span>
         </div>
@@ -171,7 +171,7 @@ export default function InsightsPage() {
           <Link href="/dashboard/assignments" style={{ fontSize: 11, color: '#ffd700', textDecoration: 'none', letterSpacing: '0.1em' }}>AUTO ASSIGN →</Link>
           <Link href="/dashboard/lms" style={{ fontSize: 11, color: '#ffd700', textDecoration: 'none', letterSpacing: '0.1em' }}>LMS →</Link>
           {isManager && <Link href="/dashboard/admin" style={{ fontSize: 11, color: '#e84545', textDecoration: 'none', letterSpacing: '0.1em', fontWeight: 700 }}>ADMIN →</Link>}
-          <Link href="/deck" style={{ fontSize: 11, color: '#00c8e0', textDecoration: 'none', letterSpacing: '0.1em' }}>← BACK TO APP</Link>
+          <Link href="/deck" style={{ fontSize: 11, color: '#5e6ad2', textDecoration: 'none', letterSpacing: '0.1em' }}>← BACK TO APP</Link>
         </div>
       </div>
 
@@ -190,9 +190,9 @@ export default function InsightsPage() {
                 style={{
                   fontSize: 10, fontFamily: 'monospace', letterSpacing: '0.1em',
                   padding: '4px 12px',
-                  border: `1px solid ${range === r ? '#00c8e0' : 'rgba(255,255,255,0.1)'}`,
-                  background: range === r ? 'rgba(0,200,224,0.1)' : 'transparent',
-                  color: range === r ? '#00c8e0' : 'rgba(255,255,255,0.4)',
+                  border: `1px solid ${range === r ? '#5e6ad2' : 'rgba(255,255,255,0.1)'}`,
+                  background: range === r ? 'rgba(94,106,210,0.1)' : 'transparent',
+                  color: range === r ? '#5e6ad2' : 'rgba(255,255,255,0.4)',
                   cursor: 'pointer'
                 }}
               >
@@ -209,7 +209,7 @@ export default function InsightsPage() {
             <div style={{ display: 'grid', gap: 8 }}>
               {insights.map((ins, i) => (
                 <div key={i} style={{
-                  background: '#0d1117',
+                  background: '#1c1917',
                   border: `1px solid ${severityColor(ins.severity)}25`,
                   borderLeft: `3px solid ${severityColor(ins.severity)}`,
                   padding: '14px 18px',
@@ -231,7 +231,7 @@ export default function InsightsPage() {
 
         {/* WEEKLY SCORE TREND */}
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16, marginBottom: 16 }}>
-          <div style={{ background: '#0d1117', border: '1px solid rgba(0,200,224,0.15)', padding: 24 }}>
+          <div style={{ background: '#1c1917', border: '1px solid rgba(94,106,210,0.15)', padding: 24 }}>
             <div style={{ fontSize: 10, letterSpacing: '0.15em', color: 'rgba(255,255,255,0.4)', marginBottom: 16 }}>TEAM SCORE TREND</div>
             {weekly.length < 2 ? (
               <p style={{ fontSize: 11, color: 'rgba(255,255,255,0.3)' }}>Need at least 2 weeks of data</p>
@@ -251,7 +251,7 @@ export default function InsightsPage() {
                   </div>
                   <div>
                     <div style={{ fontSize: 9, color: 'rgba(255,255,255,0.3)' }}>CHANGE</div>
-                    <div style={{ fontSize: 20, fontWeight: 900, color: (weekly[weekly.length - 1]?.avgScore - weekly[0]?.avgScore) >= 0 ? '#00c8e0' : '#e84545' }}>
+                    <div style={{ fontSize: 20, fontWeight: 900, color: (weekly[weekly.length - 1]?.avgScore - weekly[0]?.avgScore) >= 0 ? '#5e6ad2' : '#e84545' }}>
                       {(weekly[weekly.length - 1]?.avgScore - weekly[0]?.avgScore) >= 0 ? '+' : ''}
                       {weekly[weekly.length - 1]?.avgScore - weekly[0]?.avgScore}
                     </div>
@@ -268,7 +268,7 @@ export default function InsightsPage() {
           </div>
 
           {/* PERSONA DIFFICULTY */}
-          <div style={{ background: '#0d1117', border: '1px solid rgba(0,200,224,0.15)', padding: 24 }}>
+          <div style={{ background: '#1c1917', border: '1px solid rgba(94,106,210,0.15)', padding: 24 }}>
             <div style={{ fontSize: 10, letterSpacing: '0.15em', color: 'rgba(255,255,255,0.4)', marginBottom: 16 }}>PERSONA DIFFICULTY RANKING</div>
             {personas.length === 0 ? (
               <p style={{ fontSize: 11, color: 'rgba(255,255,255,0.3)' }}>No persona data yet</p>
@@ -290,7 +290,7 @@ export default function InsightsPage() {
         </div>
 
         {/* DIMENSION GAP ANALYSIS */}
-        <div style={{ background: '#0d1117', border: '1px solid rgba(0,200,224,0.15)', padding: 24, marginBottom: 16 }}>
+        <div style={{ background: '#1c1917', border: '1px solid rgba(94,106,210,0.15)', padding: 24, marginBottom: 16 }}>
           <div style={{ fontSize: 10, letterSpacing: '0.15em', color: 'rgba(255,255,255,0.4)', marginBottom: 16 }}>SKILL GAP ANALYSIS — WEAKEST FIRST</div>
           {gaps.length === 0 ? (
             <p style={{ fontSize: 11, color: 'rgba(255,255,255,0.3)' }}>No dimension data yet</p>
@@ -313,7 +313,7 @@ export default function InsightsPage() {
         </div>
 
         {/* REP PROGRESSION TABLE */}
-        <div style={{ background: '#0d1117', border: '1px solid rgba(0,200,224,0.15)', padding: 24, marginBottom: 16 }}>
+        <div style={{ background: '#1c1917', border: '1px solid rgba(94,106,210,0.15)', padding: 24, marginBottom: 16 }}>
           <div style={{ fontSize: 10, letterSpacing: '0.15em', color: 'rgba(255,255,255,0.4)', marginBottom: 16 }}>REP PROGRESSION — RANKED BY LATEST SCORE</div>
           {reps.length === 0 ? (
             <p style={{ fontSize: 11, color: 'rgba(255,255,255,0.3)' }}>No rep data yet</p>
@@ -336,15 +336,15 @@ export default function InsightsPage() {
                         <td style={{ padding: '10px', color: '#fff', fontWeight: 700 }}>{name}</td>
                         <td style={{ padding: '10px', color: 'rgba(255,255,255,0.5)' }}>{rep.totalSessions}</td>
                         <td style={{ padding: '10px', fontWeight: 700, color: scoreColor(rep.latestScore) }}>{rep.latestScore}</td>
-                        <td style={{ padding: '10px', color: rep.improvementRate >= 0 ? '#00c8e0' : '#e84545' }}>
+                        <td style={{ padding: '10px', color: rep.improvementRate >= 0 ? '#5e6ad2' : '#e84545' }}>
                           {rep.improvementRate >= 0 ? '+' : ''}{rep.improvementRate}
                         </td>
-                        <td style={{ padding: '10px', color: rep.velocity != null ? (rep.velocity >= 0 ? '#00c8e0' : '#e84545') : 'rgba(255,255,255,0.2)' }}>
+                        <td style={{ padding: '10px', color: rep.velocity != null ? (rep.velocity >= 0 ? '#5e6ad2' : '#e84545') : 'rgba(255,255,255,0.2)' }}>
                           {rep.velocity != null ? `${rep.velocity >= 0 ? '+' : ''}${rep.velocity}/5` : '—'}
                         </td>
                         <td style={{ padding: '10px', color: '#f5a623', fontSize: 10 }}>{dimName}</td>
                         <td style={{ padding: '10px' }}>
-                          <Sparkline data={rep.rollingAvg} width={100} height={24} color={rep.improvementRate >= 0 ? '#00c8e0' : '#e84545'} />
+                          <Sparkline data={rep.rollingAvg} width={100} height={24} color={rep.improvementRate >= 0 ? '#5e6ad2' : '#e84545'} />
                         </td>
                         <td style={{ padding: '10px', color: rep.daysSinceLast >= 14 ? '#e84545' : rep.daysSinceLast >= 7 ? '#f5a623' : 'rgba(255,255,255,0.4)', fontSize: 10 }}>
                           {rep.daysSinceLast === 0 ? 'Today' : `${rep.daysSinceLast}d ago`}
@@ -360,7 +360,7 @@ export default function InsightsPage() {
 
         {/* WEEKLY ACTIVITY TABLE */}
         {weekly.length > 0 && (
-          <div style={{ background: '#0d1117', border: '1px solid rgba(0,200,224,0.15)', padding: 24, marginBottom: 16 }}>
+          <div style={{ background: '#1c1917', border: '1px solid rgba(94,106,210,0.15)', padding: 24, marginBottom: 16 }}>
             <div style={{ fontSize: 10, letterSpacing: '0.15em', color: 'rgba(255,255,255,0.4)', marginBottom: 16 }}>WEEKLY ACTIVITY LOG</div>
             <div style={{ overflowX: 'auto' }}>
               <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 11 }}>
@@ -387,7 +387,7 @@ export default function InsightsPage() {
         )}
 
         {/* FOOTER */}
-        <div style={{ border: '1px solid rgba(0,200,224,0.1)', padding: '12px 16px', fontSize: 11, color: 'rgba(255,255,255,0.3)', lineHeight: 1.6 }}>
+        <div style={{ border: '1px solid rgba(94,106,210,0.1)', padding: '12px 16px', fontSize: 11, color: 'rgba(255,255,255,0.3)', lineHeight: 1.6 }}>
           PERFORMANCE INTELLIGENCE · DATA DERIVED FROM PRACTICE SESSIONS · NEVER USED TO TRAIN AI
         </div>
 
